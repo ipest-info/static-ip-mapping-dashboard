@@ -1,0 +1,27 @@
+# GOST WebUI - 静态代理 IP 池管理
+
+办公室 PC 通过透明代理访问国际互联网，支持一对一或 N 对一静态 IP 映射。
+
+## 技术栈
+
+- **GOST**：透明代理，Hash 策略按源 IP 固定分配代理
+- **后端**：Python FastAPI + SQLite
+- **前端**：Vue 3 + Element Plus
+- **部署**：Docker Compose
+
+## 快速开始
+
+```bash
+docker compose up -d
+# 访问 http://localhost，默认登录 admin / admin123
+```
+
+## 功能
+
+- **代理池**：Excel/CSV 批量导入，数据持久化
+- **PC-代理映射**：添加 PC IP 或网段，查看自动分配的代理，支持手动指定
+- **首页**：概览统计与快捷入口
+
+## 部署说明
+
+详见 [DEPLOY.md](DEPLOY.md)。数据目录 `./data` 挂载至后端，SQLite 持久化。

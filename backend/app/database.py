@@ -1,0 +1,51 @@
+"""SQLite 数据库"""
+import os
+from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
+from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, text
+from sqlalchemy.sql import func
+
+DB_PATH = os.getenv("DATABASE_PATH", "./data/gost_webui.db")
+os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
+DATABASE_URL = f"sqlite+aiosqlite:///{os.path.abspath(DB_PATH)}"
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class ProxyNode(Base):
+    __tablename__ = "proxy_nodes"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    host = Column(String(255), nullable=False)
+    port = Column(Integer, nullable=False)
+    protocol = Column(String(20), default="http")
+    username = Column(String(255), default="")
+    password = Column(String(255), default="")
+    sort_order = Column(Integer, default=0)
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class PcIp(Base):
+    __tablename__ = "pc_ips"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    ip_or_range = Column(String(64), nullable=False, unique=True)  # 192.168.1.100 or 192.168.1.0/24
+    remark = Column(String(255), default="")
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class MappingOverride(Base):
+    __tablename__ = "mapping_overrides"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    pc_ip_id = Column(Integer, ForeignKey("pc_ips.id"), nullable=False)
+    proxy_node_id = Column(Integer, ForeignKey("proxy_nodes.id"), nullable=False)
+    created_at = Column(DateTime, server_default=func.now())
+
+
+engine = create_async_engine(DATABASE_URL, echo=False)
+async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+
+async def init_db():
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
