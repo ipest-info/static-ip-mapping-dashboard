@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { listProxies, importProxies } from '@/api/proxies'
+import { listProxies, importProxies, syncProxies } from '@/api/proxies'
 import { ElMessage } from 'element-plus'
 
 interface ProxyNode {
@@ -13,6 +13,7 @@ interface ProxyNode {
 const nodes = ref<ProxyNode[]>([])
 const loading = ref(false)
 const importLoading = ref(false)
+const syncLoading = ref(false)
 
 async function loadProxies() {
   loading.value = true
@@ -49,6 +50,19 @@ function handleImportClick() {
   input.click()
 }
 
+async function handleSyncClick() {
+  syncLoading.value = true
+  try {
+    const { data } = await syncProxies()
+    ElMessage.success(data.message || '同步成功')
+  } catch (err: unknown) {
+    const e = err as { response?: { data?: { detail?: string } } }
+    ElMessage.error(e.response?.data?.detail || '同步失败')
+  } finally {
+    syncLoading.value = false
+  }
+}
+
 onMounted(loadProxies)
 </script>
 
@@ -58,9 +72,14 @@ onMounted(loadProxies)
       <template #header>
         <div class="card-header">
           <span class="title">代理 IP 池</span>
-          <el-button type="primary" :loading="importLoading" @click="handleImportClick">
-            导入 Excel/CSV
-          </el-button>
+          <div class="actions">
+            <el-button type="primary" :loading="syncLoading" @click="handleSyncClick">
+              同步到 GOST
+            </el-button>
+            <el-button :loading="importLoading" @click="handleImportClick">
+              导入 Excel/CSV
+            </el-button>
+          </div>
         </div>
       </template>
       <el-alert type="info" :closable="false" show-icon style="margin-bottom: 16px">
@@ -96,5 +115,9 @@ onMounted(loadProxies)
 .card-header .title {
   font-size: 16px;
   font-weight: 500;
+}
+.actions {
+  display: flex;
+  gap: 8px;
 }
 </style>

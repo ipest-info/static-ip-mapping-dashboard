@@ -141,6 +141,30 @@ async def import_proxies(file: UploadFile):
     return {"ok": True, "count": len(items), "message": f"成功导入 {len(items)} 个代理节点"}
 
 
+@router.post("/sync")
+async def sync_to_gost():
+    async with async_session() as session:
+        nodes = await get_proxy_nodes(session)
+    if not nodes:
+        raise HTTPException(status_code=400, detail="暂无代理节点，请先导入")
+    items = [
+        ProxyItem(
+            host=n.host,
+            port=n.port,
+            protocol=n.protocol or "http",
+            username=n.username or "",
+            password=n.password or "",
+        )
+        for n in nodes
+    ]
+    gost_nodes = [_to_gost_node(item, i) for i, item in enumerate(items)]
+    try:
+        await _sync_to_gost(gost_nodes)
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail=f"GOST 同步失败: {str(e)}")
+    return {"ok": True, "count": len(items), "message": f"成功同步 {len(items)} 个代理到 GOST"}
+
+
 @router.get("/list")
 async def list_proxies():
     async with async_session() as session:

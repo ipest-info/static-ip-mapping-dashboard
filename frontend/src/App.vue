@@ -74,12 +74,16 @@ const menuItems = [
 
 <style scoped>
 .layout {
-  min-height: 100vh;
+  height: 100vh;
+  display: flex;
   background: #f0f2f5;
+}
+.layout :deep(.el-container) {
+  height: 100%;
 }
 .aside {
   background: #001529;
-  min-height: 100vh;
+  height: 100%;
 }
 .logo {
   height: 60px;
@@ -93,8 +97,10 @@ const menuItems = [
   border-right: none;
 }
 .main-wrap {
+  flex: 1;
   flex-direction: column;
   overflow: hidden;
+  min-width: 0;
 }
 .header {
   background: #fff;
@@ -103,6 +109,7 @@ const menuItems = [
   justify-content: space-between;
   align-items: center;
   padding: 0 24px;
+  flex-shrink: 0;
 }
 .header-title {
   font-size: 16px;
@@ -115,6 +122,7 @@ const menuItems = [
   color: #333;
 }
 .main {
+  flex: 1;
   padding: 0;
   overflow-y: auto;
 }

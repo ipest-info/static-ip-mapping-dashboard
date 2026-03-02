@@ -1,7 +1,7 @@
 # GOST 透明代理配置
 # 代理节点通过 WebUI 批量导入后由 API 动态更新，此处为初始空配置
 api:
-  addr: ":18080"
+  addr: ":18081"
   pathPrefix: /api
   auth:
     username: user

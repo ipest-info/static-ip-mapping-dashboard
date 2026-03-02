@@ -11,3 +11,7 @@ export function importProxies(file: File) {
     headers: { 'Content-Type': 'multipart/form-data' },
   })
 }
+
+export function syncProxies() {
+  return api.post<{ ok: boolean; count: number; message: string }>('/api/proxies/sync')
+}
