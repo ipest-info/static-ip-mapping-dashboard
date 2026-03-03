@@ -5,7 +5,7 @@ from typing import Optional
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import ProxyNode, PcIp, MappingOverride
+from app.database import AdminUser, ProxyNode, PcIp, MappingOverride
 
 
 async def get_proxy_nodes(session: AsyncSession) -> list[ProxyNode]:
@@ -171,6 +171,20 @@ async def batch_add_pc_ips(session: AsyncSession, items: list[dict]) -> int:
         count += 1
     await session.commit()
     return count
+
+
+async def get_admin_by_username(session: AsyncSession, username: str) -> Optional[AdminUser]:
+    r = await session.execute(select(AdminUser).where(AdminUser.username == username))
+    return r.scalar_one_or_none()
+
+
+async def update_admin_password(session: AsyncSession, username: str, new_password: str) -> bool:
+    admin = await get_admin_by_username(session, username)
+    if not admin:
+        return False
+    admin.password = new_password
+    await session.commit()
+    return True
 
 
 async def get_overrides(session: AsyncSession) -> dict[int, int]:  # pc_ip_id -> proxy_node_id

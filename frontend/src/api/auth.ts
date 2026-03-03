@@ -17,3 +17,12 @@ export function login(data: LoginReq) {
 export function getMe() {
   return api.get('/api/auth/me')
 }
+
+export interface ChangePasswordReq {
+  old_password: string
+  new_password: string
+}
+
+export function changePassword(data: ChangePasswordReq) {
+  return api.post('/api/auth/change-password', data)
+}

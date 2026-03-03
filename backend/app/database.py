@@ -1,5 +1,6 @@
 """SQLite 数据库"""
 import os
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, text
@@ -44,11 +45,20 @@ class MappingOverride(Base):
     created_at = Column(DateTime, server_default=func.now())
 
 
+class AdminUser(Base):
+    __tablename__ = "admin_users"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    username = Column(String(64), nullable=False, unique=True)
+    password = Column(String(255), nullable=False)
+
+
 engine = create_async_engine(DATABASE_URL, echo=False)
 async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 
 async def init_db():
+    from app.config import settings
+
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         # 兼容旧库：若无 expires_at 则添加
@@ -60,3 +70,14 @@ async def init_db():
             await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN status VARCHAR(20) DEFAULT 'active'"))
         except Exception:
             pass
+
+    # 若不存在管理员则从环境变量初始化
+    async with async_session() as session:
+        r = await session.execute(select(AdminUser).limit(1))
+        if r.scalar_one_or_none() is None:
+            admin = AdminUser(
+                username=settings.admin_user,
+                password=settings.admin_password,
+            )
+            session.add(admin)
+            await session.commit()

@@ -1,11 +1,21 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import { ArrowDown } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import { changePassword } from '@/api/auth'
 
 const authStore = useAuthStore()
 const route = useRoute()
+
+const showChangePassword = ref(false)
+const changePasswordForm = reactive({
+  old_password: '',
+  new_password: '',
+  confirm_password: '',
+})
+const changePasswordLoading = ref(false)
 
 onMounted(async () => {
   if (authStore.isLoggedIn() && !authStore.username) {
@@ -17,9 +27,44 @@ onMounted(async () => {
   }
 })
 
-function handleLogout() {
-  authStore.logout()
-  window.location.href = '/login'
+function handleCommand(cmd: string) {
+  if (cmd === 'logout') {
+    authStore.logout()
+    window.location.href = '/login'
+  } else if (cmd === 'change-password') {
+    showChangePassword.value = true
+    changePasswordForm.old_password = ''
+    changePasswordForm.new_password = ''
+    changePasswordForm.confirm_password = ''
+  }
+}
+
+function handleChangePassword() {
+  if (changePasswordForm.new_password !== changePasswordForm.confirm_password) {
+    ElMessage.error('两次输入的新密码不一致')
+    return
+  }
+  if (changePasswordForm.new_password.length < 6) {
+    ElMessage.error('新密码长度至少为 6 位')
+    return
+  }
+  changePasswordLoading.value = true
+  changePassword({
+    old_password: changePasswordForm.old_password,
+    new_password: changePasswordForm.new_password,
+  })
+    .then(() => {
+      ElMessage.success('密码已修改，请重新登录')
+      showChangePassword.value = false
+      authStore.logout()
+      window.location.href = '/login'
+    })
+    .catch((err: { response?: { data?: { detail?: string } } }) => {
+      ElMessage.error(err?.response?.data?.detail || '修改失败')
+    })
+    .finally(() => {
+      changePasswordLoading.value = false
+    })
 }
 
 const menuItems = [
@@ -50,17 +95,60 @@ const menuItems = [
         <el-header class="header">
           <span class="header-title">静态代理 IP 池管理</span>
           <div class="user">
-            <el-dropdown @command="handleLogout">
+            <el-dropdown @command="handleCommand">
               <span class="el-dropdown-link">
                 {{ authStore.username || 'admin' }}
                 <el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </span>
               <template #dropdown>
                 <el-dropdown-menu>
+                  <el-dropdown-item command="change-password">修改密码</el-dropdown-item>
                   <el-dropdown-item command="logout">退出登录</el-dropdown-item>
                 </el-dropdown-menu>
               </template>
             </el-dropdown>
+            <el-dialog
+              v-model="showChangePassword"
+              title="修改密码"
+              width="400px"
+              :close-on-click-modal="false"
+            >
+              <el-form :model="changePasswordForm" label-width="80px">
+                <el-form-item label="原密码">
+                  <el-input
+                    v-model="changePasswordForm.old_password"
+                    type="password"
+                    placeholder="请输入原密码"
+                    show-password
+                    autocomplete="off"
+                  />
+                </el-form-item>
+                <el-form-item label="新密码">
+                  <el-input
+                    v-model="changePasswordForm.new_password"
+                    type="password"
+                    placeholder="至少 6 位"
+                    show-password
+                    autocomplete="off"
+                  />
+                </el-form-item>
+                <el-form-item label="确认新密码">
+                  <el-input
+                    v-model="changePasswordForm.confirm_password"
+                    type="password"
+                    placeholder="请再次输入新密码"
+                    show-password
+                    autocomplete="off"
+                  />
+                </el-form-item>
+              </el-form>
+              <template #footer>
+                <el-button @click="showChangePassword = false">取消</el-button>
+                <el-button type="primary" :loading="changePasswordLoading" @click="handleChangePassword">
+                  确定
+                </el-button>
+              </template>
+            </el-dialog>
           </div>
         </el-header>
         <el-main class="main">
