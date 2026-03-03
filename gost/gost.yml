@@ -27,10 +27,4 @@ services:
 
 chains:
   - name: chain-0
-    hops:
-      - name: hop-0
-        selector:
-          strategy: hash
-          maxFails: 3
-          failTimeout: 60s
-        nodes: []
+    hops: []

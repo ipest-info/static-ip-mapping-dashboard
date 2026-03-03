@@ -2,9 +2,11 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    gost_api_url: str = "http://127.0.0.1:18080"
+    gost_api_url: str = "http://127.0.0.1:18081"
     gost_api_user: str = "user"
     gost_api_pass: str = "pass"
+    # 同步后保存配置到文件的路径（相对后端进程 cwd 或绝对路径；Docker 下可挂载目录并设如 /app/config/gost.yml）
+    gost_config_save_path: str = "./config/gost.yml"
     secret_key: str = "change-me-in-production"
     admin_user: str = "admin"
     admin_password: str = "admin123"

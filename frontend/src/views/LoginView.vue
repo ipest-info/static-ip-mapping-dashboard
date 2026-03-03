@@ -41,7 +41,7 @@ async function handleLogin() {
     <div class="login-bg" />
     <el-card class="login-card" shadow="always">
       <div class="login-header">
-        <h1>GOST WebUI</h1>
+        <h1>ipest.info</h1>
         <p>静态代理 IP 池管理</p>
       </div>
       <el-form label-position="top" class="login-form">

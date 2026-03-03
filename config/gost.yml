@@ -1,0 +1,54 @@
+services:
+- name: transparent-proxy
+  addr: :12345
+  sockopts:
+    mark: 100
+  handler:
+    type: red
+    chain: chain-0
+    metadata:
+      sniffing: true
+      sniffing.fallback: true
+      sniffing.timeout: 5s
+      tproxy: true
+  listener:
+    type: red
+    metadata:
+      tproxy: true
+  status:
+    createTime: 1772532891
+    state: ready
+    events:
+    - time: 1772532891
+      msg: service transparent-proxy is running
+    - time: 1772532891
+      msg: service transparent-proxy is ready
+    - time: 1772532891
+      msg: service transparent-proxy is listening on [::]:12345
+chains:
+- name: chain-0
+  hops:
+  - name: hop-0
+    selector:
+      strategy: hash
+      maxFails: 3
+      failTimeout: 0
+    nodes:
+    - name: proxy-1
+      addr: 127.0.0.1:1080
+      connector:
+        type: socks5
+      dialer:
+        type: tcp
+    - name: proxy-2
+      addr: 127.0.0.1:1087
+      connector:
+        type: http
+      dialer:
+        type: tcp
+api:
+  addr: :18081
+  pathPrefix: /api
+  auth:
+    username: user
+    password: pass

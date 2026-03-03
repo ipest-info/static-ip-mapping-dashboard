@@ -12,9 +12,18 @@
 ## 快速开始
 
 ```bash
-docker compose up -d
-# 访问 http://localhost，默认登录 admin / admin123
+# 一键启动：GOST + WebUI
+./start.sh
 ```
+
+或分步执行：
+
+```bash
+./scripts/start-gost.sh   # 宿主机启动 GOST
+./scripts/start-webui.sh  # 或 docker compose up -d
+```
+
+访问 http://localhost，默认登录 admin / admin123
 
 ## 功能
 

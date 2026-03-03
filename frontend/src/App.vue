@@ -33,7 +33,7 @@ const menuItems = [
   <div v-if="authStore.isLoggedIn()" class="layout">
     <el-container>
       <el-aside width="200px" class="aside">
-        <div class="logo">GOST WebUI</div>
+        <div class="logo">ipest.info</div>
         <el-menu
           :default-active="route.path"
           router

@@ -24,6 +24,8 @@ class ProxyNode(Base):
     password = Column(String(255), default="")
     sort_order = Column(Integer, default=0)
     created_at = Column(DateTime, server_default=func.now())
+    expires_at = Column(DateTime, nullable=True)
+    status = Column(String(20), default="active")  # active | paused
 
 
 class PcIp(Base):
@@ -49,3 +51,12 @@ async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit
 async def init_db():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # 兼容旧库：若无 expires_at 则添加
+        try:
+            await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN expires_at DATETIME"))
+        except Exception:
+            pass
+        try:
+            await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN status VARCHAR(20) DEFAULT 'active'"))
+        except Exception:
+            pass

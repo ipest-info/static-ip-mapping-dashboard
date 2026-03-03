@@ -1,7 +1,52 @@
 import { api } from './client'
 
+export interface ProxyNode {
+  id: number
+  name: string
+  host: string
+  port: number
+  protocol: string
+  username: string
+  password: string
+  addr: string
+  status: 'active' | 'paused'
+  created_at: string | null
+  expires_at: string | null
+  connector?: { type: string; auth?: { username?: string } }
+}
+
+export interface ProxyCreate {
+  host: string
+  port: number
+  protocol?: string
+  username?: string
+  password?: string
+  expires_at?: string | null
+  status?: 'active' | 'paused'
+}
+
+export function batchUpdateStatus(ids: number[], status: 'active' | 'paused') {
+  return api.post<{ ok: boolean; updated: number; message: string }>('/api/proxies/batch-status', { ids, status })
+}
+
 export function listProxies() {
-  return api.get<{ nodes: unknown[]; count: number }>('/api/proxies/list')
+  return api.get<{ nodes: ProxyNode[]; count: number }>('/api/proxies/list')
+}
+
+export function getProxy(id: number) {
+  return api.get<ProxyNode>(`/api/proxies/${id}`)
+}
+
+export function createProxy(data: ProxyCreate) {
+  return api.post<ProxyNode>('/api/proxies', data)
+}
+
+export function updateProxy(id: number, data: Partial<ProxyCreate>) {
+  return api.put<ProxyNode>(`/api/proxies/${id}`, data)
+}
+
+export function deleteProxy(id: number) {
+  return api.delete(`/api/proxies/${id}`)
 }
 
 export function importProxies(file: File) {

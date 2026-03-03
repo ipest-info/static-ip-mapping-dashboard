@@ -1,19 +1,59 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { listProxies, importProxies, syncProxies } from '@/api/proxies'
-import { ElMessage } from 'element-plus'
-
-interface ProxyNode {
-  id?: number
-  name: string
-  addr: string
-  connector?: { type: string; auth?: { username?: string } }
-}
+import {
+  listProxies,
+  importProxies,
+  syncProxies,
+  createProxy,
+  updateProxy,
+  deleteProxy,
+  batchUpdateStatus,
+  type ProxyNode,
+  type ProxyCreate,
+} from '@/api/proxies'
+import { ElMessage, ElMessageBox } from 'element-plus'
 
 const nodes = ref<ProxyNode[]>([])
 const loading = ref(false)
 const importLoading = ref(false)
 const syncLoading = ref(false)
+
+const dialogVisible = ref(false)
+const dialogTitle = ref('新增代理')
+const formLoading = ref(false)
+const editId = ref<number | null>(null)
+const form = ref<ProxyCreate & { id?: number }>({
+  host: '',
+  port: 1080,
+  protocol: 'http',
+  username: '',
+  password: '',
+  expires_at: null,
+  status: 'active',
+})
+
+const selectedRows = ref<ProxyNode[]>([])
+const batchLoading = ref(false)
+
+const protocolOptions = [
+  { label: 'HTTP', value: 'http' },
+  { label: 'HTTPS', value: 'https' },
+  { label: 'SOCKS5', value: 'socks5' },
+]
+const statusOptions = [
+  { label: '启用', value: 'active' },
+  { label: '暂停', value: 'paused' },
+]
+
+function formatDate(s: string | null) {
+  if (!s) return '—'
+  try {
+    const d = new Date(s)
+    return d.toLocaleDateString('zh-CN') + ' ' + d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  } catch {
+    return s
+  }
+}
 
 async function loadProxies() {
   loading.value = true
@@ -25,6 +65,102 @@ async function loadProxies() {
     nodes.value = []
   } finally {
     loading.value = false
+  }
+}
+
+function openCreate() {
+  editId.value = null
+  dialogTitle.value = '新增代理'
+  form.value = {
+    host: '',
+    port: 1080,
+    protocol: 'http',
+    username: '',
+    password: '',
+    expires_at: null,
+    status: 'active',
+  }
+  dialogVisible.value = true
+}
+
+function openEdit(row: ProxyNode) {
+  editId.value = row.id
+  dialogTitle.value = '编辑代理'
+  form.value = {
+    host: row.host,
+    port: row.port,
+    protocol: row.protocol || 'http',
+    username: row.username || '',
+    password: row.password || '',
+    expires_at: row.expires_at || null,
+    status: (row.status === 'paused' ? 'paused' : 'active') as 'active' | 'paused',
+  }
+  dialogVisible.value = true
+}
+
+async function submitForm() {
+  if (!form.value.host?.trim()) {
+    ElMessage.warning('请填写地址')
+    return
+  }
+  const port = Number(form.value.port)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    ElMessage.warning('端口为 1–65535 的整数')
+    return
+  }
+  formLoading.value = true
+  try {
+    if (editId.value != null) {
+      await updateProxy(editId.value, {
+        host: form.value.host.trim(),
+        port,
+        protocol: form.value.protocol,
+        username: form.value.username ?? '',
+        password: form.value.password ?? '',
+        expires_at: form.value.expires_at || null,
+        status: form.value.status ?? 'active',
+      })
+      ElMessage.success('更新成功')
+      await syncProxies()
+    } else {
+      await createProxy({
+        host: form.value.host.trim(),
+        port,
+        protocol: form.value.protocol,
+        username: form.value.username ?? '',
+        password: form.value.password ?? '',
+        expires_at: form.value.expires_at || null,
+        status: form.value.status ?? 'active',
+      })
+      ElMessage.success('添加成功')
+      await syncProxies()
+    }
+    dialogVisible.value = false
+    await loadProxies()
+  } catch (err: unknown) {
+    const e = err as { response?: { data?: { detail?: string } } }
+    ElMessage.error(e.response?.data?.detail || '操作失败')
+  } finally {
+    formLoading.value = false
+  }
+}
+
+async function handleDelete(row: ProxyNode) {
+  try {
+    await ElMessageBox.confirm(`确定删除代理「${row.addr}」？`, '删除确认', {
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  try {
+    await deleteProxy(row.id)
+    ElMessage.success('已删除')
+    await loadProxies()
+    await syncProxies()
+  } catch (err: unknown) {
+    const e = err as { response?: { data?: { detail?: string } } }
+    ElMessage.error(e.response?.data?.detail || '删除失败')
   }
 }
 
@@ -63,6 +199,29 @@ async function handleSyncClick() {
   }
 }
 
+async function onSelectionChange(rows: ProxyNode[]) {
+  selectedRows.value = rows
+}
+
+async function handleBatchStatus(status: 'active' | 'paused') {
+  const rows = selectedRows.value
+  if (!rows.length) {
+    ElMessage.warning('请先勾选要操作的代理')
+    return
+  }
+  batchLoading.value = true
+  try {
+    const { data } = await batchUpdateStatus(rows.map((r) => r.id), status)
+    ElMessage.success(data.message || `已更新 ${data.updated} 个`)
+    await loadProxies()
+  } catch (err: unknown) {
+    const e = err as { response?: { data?: { detail?: string } } }
+    ElMessage.error(e.response?.data?.detail || '批量操作失败')
+  } finally {
+    batchLoading.value = false
+  }
+}
+
 onMounted(loadProxies)
 </script>
 
@@ -73,6 +232,7 @@ onMounted(loadProxies)
         <div class="card-header">
           <span class="title">代理 IP 池</span>
           <div class="actions">
+            <el-button type="primary" @click="openCreate">新增代理</el-button>
             <el-button type="primary" :loading="syncLoading" @click="handleSyncClick">
               同步到 GOST
             </el-button>
@@ -83,22 +243,93 @@ onMounted(loadProxies)
         </div>
       </template>
       <el-alert type="info" :closable="false" show-icon style="margin-bottom: 16px">
-        支持 Excel 或 CSV，需包含「地址」「端口」列，可选「协议」「账号」「密码」。协议支持 http、https、socks5。
+        支持 Excel 或 CSV，需包含「地址」「端口」列，可选「协议」「账号」「密码」。协议支持 http、https、socks5。暂停或已到期的代理不会同步到 GOST。
       </el-alert>
-      <el-table :data="nodes" v-loading="loading" stripe>
+      <div v-if="selectedRows.length > 0" class="batch-bar">
+        <span>已选 {{ selectedRows.length }} 项</span>
+        <el-button size="small" :loading="batchLoading" @click="handleBatchStatus('active')">批量启用</el-button>
+        <el-button size="small" :loading="batchLoading" @click="handleBatchStatus('paused')">批量暂停</el-button>
+      </div>
+      <el-table :data="nodes" v-loading="loading" stripe @selection-change="onSelectionChange">
+        <el-table-column type="selection" width="48" />
         <el-table-column prop="name" label="名称" width="100" />
-        <el-table-column prop="addr" label="地址" min-width="180" />
-        <el-table-column label="协议" width="100">
-          <template #default="{ row }">{{ row.connector?.type || 'tcp' }}</template>
-        </el-table-column>
-        <el-table-column label="认证" width="80">
+        <el-table-column label="状态" width="80">
           <template #default="{ row }">
-            <el-tag v-if="row.connector?.auth?.username" type="success" size="small">是</el-tag>
+            <el-tag v-if="(row.status || 'active') === 'active'" type="success" size="small">启用</el-tag>
+            <el-tag v-else type="info" size="small">暂停</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="addr" label="地址" min-width="160" />
+        <el-table-column label="协议" width="90">
+          <template #default="{ row }">{{ row.connector?.type || row.protocol || 'tcp' }}</template>
+        </el-table-column>
+        <el-table-column label="认证" width="70">
+          <template #default="{ row }">
+            <el-tag v-if="row.connector?.auth?.username || row.username" type="success" size="small">是</el-tag>
             <el-tag v-else type="info" size="small">否</el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="创建时间" width="160">
+          <template #default="{ row }">{{ formatDate(row.created_at) }}</template>
+        </el-table-column>
+        <el-table-column label="到期时间" width="160">
+          <template #default="{ row }">{{ formatDate(row.expires_at) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="140" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" size="small" @click="openEdit(row)">编辑</el-button>
+            <el-button link type="danger" size="small" @click="handleDelete(row)">删除</el-button>
+          </template>
+        </el-table-column>
       </el-table>
-      <el-empty v-if="nodes.length === 0 && !loading" description="暂无代理，请导入 Excel 或 CSV" />
+      <el-empty v-if="nodes.length === 0 && !loading" description="暂无代理，可点击「新增代理」或导入 Excel/CSV" />
+
+      <el-dialog v-model="dialogVisible" :title="dialogTitle" width="440" destroy-on-close>
+        <el-form :model="form" label-width="80px">
+          <el-form-item label="地址" required>
+            <el-input v-model="form.host" placeholder="IP 或域名" clearable />
+          </el-form-item>
+          <el-form-item label="端口" required>
+            <el-input-number v-model="form.port" :min="1" :max="65535" :precision="0" style="width: 100%" />
+          </el-form-item>
+          <el-form-item label="协议">
+            <el-select v-model="form.protocol" placeholder="协议" style="width: 100%">
+              <el-option
+                v-for="opt in protocolOptions"
+                :key="opt.value"
+                :label="opt.label"
+                :value="opt.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="账号">
+            <el-input v-model="form.username" placeholder="可选" clearable />
+          </el-form-item>
+          <el-form-item label="密码">
+            <el-input v-model="form.password" type="password" placeholder="可选" clearable show-password />
+          </el-form-item>
+          <el-form-item label="到期时间">
+            <el-date-picker
+              v-model="form.expires_at"
+              type="datetime"
+              placeholder="可选，不填则长期有效"
+              value-format="YYYY-MM-DDTHH:mm:ss"
+              format="YYYY-MM-DD HH:mm"
+              style="width: 100%"
+              clearable
+            />
+          </el-form-item>
+          <el-form-item label="状态">
+            <el-select v-model="form.status" placeholder="状态" style="width: 100%">
+              <el-option v-for="opt in statusOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
+            </el-select>
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="dialogVisible = false">取消</el-button>
+          <el-button type="primary" :loading="formLoading" @click="submitForm">确定</el-button>
+        </template>
+      </el-dialog>
     </el-card>
   </div>
 </template>
@@ -119,5 +350,14 @@ onMounted(loadProxies)
 .actions {
   display: flex;
   gap: 8px;
+}
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: var(--el-fill-color-light);
+  border-radius: 4px;
 }
 </style>

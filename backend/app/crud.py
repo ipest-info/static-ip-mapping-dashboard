@@ -1,7 +1,8 @@
 """数据库 CRUD"""
 import ipaddress
+from datetime import datetime
 from typing import Optional
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import ProxyNode, PcIp, MappingOverride
@@ -10,6 +11,88 @@ from app.database import ProxyNode, PcIp, MappingOverride
 async def get_proxy_nodes(session: AsyncSession) -> list[ProxyNode]:
     r = await session.execute(select(ProxyNode).order_by(ProxyNode.sort_order, ProxyNode.id))
     return list(r.scalars().all())
+
+
+async def get_proxy_node(session: AsyncSession, node_id: int) -> Optional[ProxyNode]:
+    r = await session.execute(select(ProxyNode).where(ProxyNode.id == node_id))
+    return r.scalar_one_or_none()
+
+
+def _parse_expires(v) -> Optional[datetime]:
+    if v is None:
+        return None
+    if isinstance(v, datetime):
+        return v
+    if isinstance(v, str) and v.strip():
+        try:
+            return datetime.fromisoformat(v.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    return None
+
+
+async def create_proxy_node(session: AsyncSession, item: dict) -> ProxyNode:
+    max_order = await session.execute(select(func.coalesce(func.max(ProxyNode.sort_order), -1)))
+    next_order = (max_order.scalar() or 0) + 1
+    n = ProxyNode(
+        host=item["host"],
+        port=item["port"],
+        protocol=item.get("protocol", "http"),
+        username=item.get("username", ""),
+        password=item.get("password", ""),
+        sort_order=next_order,
+        expires_at=_parse_expires(item.get("expires_at")),
+        status=item.get("status", "active"),
+    )
+    session.add(n)
+    await session.commit()
+    await session.refresh(n)
+    return n
+
+
+async def update_proxy_node(session: AsyncSession, node_id: int, item: dict) -> Optional[ProxyNode]:
+    node = await get_proxy_node(session, node_id)
+    if not node:
+        return None
+    if "host" in item:
+        node.host = item["host"]
+    if "port" in item:
+        node.port = item["port"]
+    if "protocol" in item:
+        node.protocol = item["protocol"]
+    if "username" in item:
+        node.username = item["username"]
+    if "password" in item:
+        node.password = item["password"]
+    if "expires_at" in item:
+        node.expires_at = _parse_expires(item["expires_at"])
+    if "status" in item and item["status"] in ("active", "paused"):
+        node.status = item["status"]
+    await session.commit()
+    await session.refresh(node)
+    return node
+
+
+async def batch_update_proxy_status(session: AsyncSession, node_ids: list[int], status: str) -> int:
+    if status not in ("active", "paused") or not node_ids:
+        return 0
+    count = 0
+    for nid in node_ids:
+        node = await get_proxy_node(session, nid)
+        if node:
+            node.status = status
+            count += 1
+    await session.commit()
+    return count
+
+
+async def delete_proxy_node(session: AsyncSession, node_id: int) -> bool:
+    node = await get_proxy_node(session, node_id)
+    if not node:
+        return False
+    await session.delete(node)
+    await session.commit()
+    return True
 
 
 async def save_proxy_nodes(session: AsyncSession, items: list[dict]) -> list[ProxyNode]:
@@ -23,6 +106,7 @@ async def save_proxy_nodes(session: AsyncSession, items: list[dict]) -> list[Pro
             username=item.get("username", ""),
             password=item.get("password", ""),
             sort_order=i,
+            status=item.get("status", "active"),
         )
         session.add(n)
         nodes.append(n)

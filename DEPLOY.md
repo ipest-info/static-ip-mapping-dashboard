@@ -2,7 +2,7 @@
 
 ## 架构概览
 
-- **GOST**：透明代理，监听 12345（TPROXY），API 18080
+- **GOST**：透明代理，监听 12345（TPROXY），API 18081
 - **gost-webui 后端**：Python FastAPI，端口 8000，SQLite 持久化，调用 GOST API
 - **gost-webui 前端**：Vue + Element Plus，Nginx 端口 80，代理 /api 到后端
 - **数据**：`./data` 挂载至后端容器，SQLite 数据库持久化
@@ -28,10 +28,20 @@ cd /opt/workspaces/static_ip_proxy/gost-webui
 
 编辑 `docker-compose.yml`，将后端环境的 `GOST_API_USER`、`GOST_API_PASS` 与 gost 一致。
 
-### 1.3 启动容器
+### 1.3 启动 GOST 与容器
+
+GOST 需在宿主机单独启动（非容器）：
 
 ```bash
-docker compose up -d
+# 一键启动：GOST + WebUI
+./start.sh
+```
+
+或分步执行：
+
+```bash
+./scripts/start-gost.sh   # 后台启动 GOST（监听 18081 API、12345 透明代理）
+./scripts/start-webui.sh  # 或 docker compose up -d
 ```
 
 ### 1.4 配置宿主机 iptables
@@ -55,7 +65,7 @@ sudo bash scripts/iptables-setup.sh
 
 | 变量 | 说明 | 默认值 |
 |------|------|--------|
-| GOST_API_URL | GOST API 地址 | http://host.docker.internal:18080 |
+| GOST_API_URL | GOST API 地址 | http://127.0.0.1:18081 |
 | GOST_API_USER | GOST API 用户 | user |
 | GOST_API_PASS | GOST API 密码 | pass |
 | ADMIN_USER | WebUI 登录用户名 | admin |
@@ -83,6 +93,7 @@ sudo bash scripts/iptables-clear.sh
 ## 5. 故障排查
 
 - **登录失败 / 无法连接服务器**：前端通过 `backend:8000` 访问后端。请确认后端容器已启动。
-- **GOST API 连接失败**：后端通过 `host.docker.internal:18080` 访问 GOST。若失败可设置 `GOST_API_URL=http://172.17.0.1:18080`（Linux 宿主机）或实际 IP。
+- **同步到 GOST 返回 502**：后端调用 GOST API 失败，通常是 GOST 未启动。先执行 `./scripts/start-gost.sh` 或 `./start.sh`，确认 GOST 监听 18081 端口。可用 `curl -u user:pass http://127.0.0.1:18081/api/config` 验证。
+- **GOST API 连接失败**：后端通过 `GOST_API_URL`（默认 `http://127.0.0.1:18081`）访问 GOST。使用 `network_mode: host` 时本机 GOST 用 127.0.0.1 即可；若 GOST 在另一台机器，改为实际 IP。
 - **透明代理不生效**：确认 iptables 已配置，且办公室流量路由到本机
 - **导入失败**：检查 Excel 格式，确保有「地址」「端口」列
