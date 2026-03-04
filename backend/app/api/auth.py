@@ -6,6 +6,8 @@ from jose import JWTError, jwt
 from pydantic import BaseModel
 
 from app.config import settings
+from app.database import async_session
+from app.crud import get_admin_by_username, update_admin_password as crud_update_admin_password
 
 router = APIRouter()
 security = HTTPBearer(auto_error=False)
@@ -22,6 +24,11 @@ class LoginRequest(BaseModel):
 class LoginResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+class ChangePasswordRequest(BaseModel):
+    old_password: str
+    new_password: str
 
 
 def create_access_token(data: dict) -> str:
@@ -47,9 +54,11 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
 
 
 @router.post("/login", response_model=LoginResponse)
-def login(req: LoginRequest):
-    if req.username != settings.admin_user or req.password != settings.admin_password:
-        raise HTTPException(status_code=401, detail="用户名或密码错误")
+async def login(req: LoginRequest):
+    async with async_session() as session:
+        admin = await get_admin_by_username(session, req.username)
+        if not admin or admin.password != req.password:
+            raise HTTPException(status_code=401, detail="用户名或密码错误")
     token = create_access_token(data={"sub": req.username})
     return LoginResponse(access_token=token)
 
@@ -57,3 +66,20 @@ def login(req: LoginRequest):
 @router.get("/me")
 def me(username: str = Depends(get_current_user)):
     return {"username": username}
+
+
+@router.post("/change-password")
+async def change_password(
+    req: ChangePasswordRequest,
+    username: str = Depends(get_current_user),
+):
+    if not req.new_password or len(req.new_password) < 6:
+        raise HTTPException(status_code=400, detail="新密码长度至少为 6 位")
+    async with async_session() as session:
+        admin = await get_admin_by_username(session, username)
+        if not admin:
+            raise HTTPException(status_code=403, detail="无权操作")
+        if admin.password != req.old_password:
+            raise HTTPException(status_code=400, detail="原密码错误")
+        await crud_update_admin_password(session, username, req.new_password)
+    return {"message": "密码已修改"}
