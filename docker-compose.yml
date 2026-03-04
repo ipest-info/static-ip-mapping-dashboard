@@ -24,6 +24,5 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     container_name: gost-webui-frontend
-    ports:
-      - "80:80"
+    network_mode: host
     restart: unless-stopped

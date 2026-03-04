@@ -160,6 +160,7 @@ async def get_iptables_overrides():
 _GOST_DEFAULT_PORT = 12345
 _GOST_MARK = 100
 _SKIP_NETS = "127.0.0.0/8 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12"
+_SKIP_PORTS = "22,80,8000,18081"  # SSH、Web、GOST API、Backend，放行且不转发到透明代理
 
 
 def _generate_iptables_script_content(overrides: list[tuple[str, int]], base_port: int) -> str:
@@ -173,20 +174,26 @@ def _generate_iptables_script_content(overrides: list[tuple[str, int]], base_por
         f"GOST_PORT={_GOST_DEFAULT_PORT}",
         f"GOST_MARK={_GOST_MARK}",
         f'SKIP_NETS="{_SKIP_NETS}"',
+        f'SKIP_PORTS="{_SKIP_PORTS}"',
+        "",
+        "# 始终允许 SSH/80/8000/18081 入站，且不转发到透明代理",
+        "iptables -t filter -C INPUT -p tcp -m multiport --dports $SKIP_PORTS -j ACCEPT 2>/dev/null || iptables -t filter -I INPUT 1 -p tcp -m multiport --dports $SKIP_PORTS -j ACCEPT",
         "",
         "# IPv4 策略路由（TPROXY 用）",
         "ip rule add fwmark 1 lookup 100 2>/dev/null || true",
         "ip route add local default dev lo table 100 2>/dev/null || true",
         "",
-        "# 默认链：未匹配覆盖的流量 TPROXY 到 12345",
+        "# 默认链：未匹配覆盖的流量 TPROXY 到 12345（SSH/80/8000/18081 不转发）",
         "iptables -t mangle -N GOST 2>/dev/null || iptables -t mangle -F GOST",
+        "iptables -t mangle -A GOST -p tcp -m multiport --dports $SKIP_PORTS -j RETURN",
         "for net in $SKIP_NETS; do iptables -t mangle -A GOST -p tcp -d $net -j RETURN; done",
         "iptables -t mangle -A GOST -p tcp -d 255.255.255.255/32 -j RETURN",
         "iptables -t mangle -A GOST -p tcp -m mark --mark $GOST_MARK -j RETURN",
         "iptables -t mangle -A GOST -p tcp -j TPROXY --tproxy-mark 0x1/0x1 --on-port $GOST_PORT",
         "",
-        "# 覆盖链：源 IP 匹配的流量 TPROXY 到 12346+proxy_index",
+        "# 覆盖链：源 IP 匹配的流量 TPROXY 到 12346+proxy_index（SSH/80/8000/18081 不转发）",
         "iptables -t mangle -N GOST_OVERRIDE 2>/dev/null || iptables -t mangle -F GOST_OVERRIDE",
+        "iptables -t mangle -A GOST_OVERRIDE -p tcp -m multiport --dports $SKIP_PORTS -j RETURN",
         "",
     ]
     for source, idx in overrides:
@@ -205,8 +212,9 @@ def _generate_iptables_script_content(overrides: list[tuple[str, int]], base_por
         "  iptables -t mangle -I PREROUTING 1 -p tcp -j GOST_OVERRIDE",
         "fi",
         "",
-        "# 本机流量 OUTPUT",
+        "# 本机流量 OUTPUT（SSH/80/8000/18081 不经过 GOST）",
         "iptables -t mangle -N GOST_LOCAL 2>/dev/null || iptables -t mangle -F GOST_LOCAL",
+        "iptables -t mangle -A GOST_LOCAL -p tcp -m multiport --dports $SKIP_PORTS -j RETURN",
         "for net in $SKIP_NETS; do iptables -t mangle -A GOST_LOCAL -p tcp -d $net -j RETURN; done",
         "iptables -t mangle -A GOST_LOCAL -p tcp -d 255.255.255.255/32 -j RETURN",
         "iptables -t mangle -A GOST_LOCAL -p tcp -m mark --mark $GOST_MARK -j RETURN",
