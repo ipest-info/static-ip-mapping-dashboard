@@ -1,30 +1,29 @@
 # GOST 由 scripts/start-gost.sh 在宿主机启动，不在此编排
 services:
-  backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: gost-webui-backend
-    network_mode: host
-    volumes:
-      - ./data:/app/data
-    environment:
-      # network_mode: host 时 127.0.0.1 即宿主机，GOST 在宿主机监听 18081
-      - GOST_API_URL=http://127.0.0.1:18081
-      - GOST_API_USER=user
-      - GOST_API_PASS=pass
-      - SECRET_KEY=change-me-in-production
-      - ADMIN_USER=admin
-      - ADMIN_PASSWORD=admin123
-      - DATABASE_PATH=/app/data/gost_webui.db
-    restart: unless-stopped
+  # backend:
+  #   build:
+  #     context: ./backend
+  #     dockerfile: Dockerfile
+  #   container_name: gost-webui-backend
+  #   network_mode: host
+  #   volumes:
+  #     - ./data:/app/data
+  #   environment:
+  #     # network_mode: host 时 127.0.0.1 即宿主机，GOST 在宿主机监听 18081
+  #     - GOST_API_URL=http://127.0.0.1:18081
+  #     - GOST_API_USER=user
+  #     - GOST_API_PASS=pass
+  #     - SECRET_KEY=change-me-in-production
+  #     - ADMIN_USER=admin
+  #     - ADMIN_PASSWORD=admin123
+  #     - DATABASE_PATH=/app/data/gost_webui.db
+  #   restart: unless-stopped
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
     container_name: gost-webui-frontend
-    network_mode: host
-    depends_on:
-      - backend
+    ports:
+      - "80:80"
     restart: unless-stopped
