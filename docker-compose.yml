@@ -9,15 +9,14 @@ services:
     volumes:
       - ./data:/app/data
     environment:
-      - GOST_API_URL=http://host.docker.internal:18081
+      # network_mode: host 时 127.0.0.1 即宿主机，GOST 在宿主机监听 18081
+      - GOST_API_URL=http://127.0.0.1:18081
       - GOST_API_USER=user
       - GOST_API_PASS=pass
       - SECRET_KEY=change-me-in-production
       - ADMIN_USER=admin
       - ADMIN_PASSWORD=admin123
       - DATABASE_PATH=/app/data/gost_webui.db
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
   frontend:
