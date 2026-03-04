@@ -2,10 +2,12 @@
 
 ## 架构概览
 
-- **GOST**：透明代理，监听 12345（TPROXY），API 18081
+- **GOST**：透明代理，默认端口 12345（TPROXY），API 18081；PC 覆盖时另监听 12346、12347…（每代理一端口）
 - **gost-webui 后端**：Python FastAPI，端口 8000，SQLite 持久化，调用 GOST API
 - **gost-webui 前端**：Vue + Element Plus，Nginx 端口 80，代理 /api 到后端
 - **数据**：`./data` 挂载至后端容器，SQLite 数据库持久化
+
+设计细节见 [设计文档.md](设计文档.md)。
 
 ## 前置条件
 
@@ -40,13 +42,15 @@ GOST 需在宿主机单独启动（非容器）：
 或分步执行：
 
 ```bash
-./scripts/start-gost.sh   # 后台启动 GOST（监听 18081 API、12345 透明代理）
-./scripts/start-webui.sh  # 或 docker compose up -d
+./scripts/start-gost.sh   # 后台启动 GOST（API 18081，透明代理 12345 及 12346+）
+./scripts/start-webui.sh # 或 docker compose up -d
 ```
 
 ### 1.4 配置宿主机 iptables
 
-GOST 使用 `network_mode: host`，透明代理需在宿主机配置 iptables 将流量重定向到 12345 端口：
+透明代理需在宿主机配置 iptables，将流量 TPROXY 到 GOST。两种方式二选一：
+
+**方式 A：仅默认 12345（不做 PC 覆盖）**
 
 ```bash
 sudo bash scripts/iptables-setup.sh
@@ -54,22 +58,30 @@ sudo bash scripts/iptables-setup.sh
 
 根据需要编辑 `scripts/iptables-setup.sh` 中的 `SKIP_NETS`（不代理的网段）。
 
-### 1.5 PC-代理映射生效（可选）
+**方式 B：默认 12345 + PC-代理覆盖（推荐）**
 
-在 WebUI「PC-代理映射」中为某 PC 手动指定代理后，需生成并执行 iptables 覆盖脚本，流量才会真实走指定代理：
+在 WebUI「PC-代理映射」中完成手动指定后，点击「应用 iptables 覆盖」。后端会生成**自包含**脚本（默认 12345 + 覆盖 12346+），保存到 `scripts/iptables-overrides-generated.sh`。再在宿主机执行：
 
-- 在 WebUI 调用「应用 iptables 覆盖」（或 POST `/api/mappings/apply-iptables-overrides`）。后端会**生成完整脚本**并保存到配置路径（默认 `scripts/iptables-overrides-generated.sh`）。
-- 配置项（见 2. 环境变量）：
-  - **iptables_override_auto_apply**：为 `true` 时，应用覆盖时由 Python 自动执行生成的脚本（需宿主机上运行后端且能无密码 sudo）。
-  - **iptables_override_script_path**：生成的脚本保存路径。
-- 若未开启自动执行，可手动运行：`sudo bash scripts/iptables-overrides-generated.sh`（或执行 `scripts/iptables-apply-overrides.sh`，会转而执行上述生成脚本）。清除覆盖规则：`sudo bash scripts/iptables-clear-overrides.sh`。
+```bash
+sudo bash scripts/iptables-overrides-generated.sh
+```
+
+或执行 `sudo bash scripts/iptables-apply-overrides.sh`（会调用上述生成脚本）。无需先执行 `iptables-setup.sh`，因生成脚本已含默认 12345 的完整配置。
+
+### 1.5 PC-代理映射（可选）
+
+在 WebUI「PC-代理映射」中为某 PC 手动指定代理后，需生成并执行 iptables 脚本，该 PC 的流量才会固定走指定代理：
+
+1. 添加 PC IP/网段，在「绑定代理」下拉中选择要固定的代理（不选则为 Hash 自动分配）。
+2. 点击页面头部 **「应用 iptables 覆盖」**。后端会生成完整脚本并保存；若已开启自动执行（见下方环境变量），则会自动执行，否则需在宿主机手动运行 `sudo bash scripts/iptables-overrides-generated.sh`。
+3. 清除覆盖规则：`sudo bash scripts/iptables-clear-overrides.sh`（仅移除覆盖链，默认 12345 仍由既有 GOST 链处理）。
 
 ### 1.6 验证
 
 - 访问 http://宿主机IP 打开 WebUI
 - 默认登录：admin / admin123
-- 上传 Excel 批量导入代理节点（列：地址、端口、协议、账号、密码）
-- 从办公室 PC 访问 https://api.ipify.org 检查出口 IP
+- 上传 Excel 批量导入代理节点（列：地址、端口、协议、账号、密码），点击「同步到 GOST」
+- 从办公室 PC 访问 https://api.ipify.org 检查出口 IP；若配置了 PC 覆盖，可验证指定 PC 的出口是否与绑定代理一致
 
 ## 2. 环境变量
 
@@ -81,8 +93,8 @@ sudo bash scripts/iptables-setup.sh
 | ADMIN_USER | WebUI 登录用户名 | admin |
 | ADMIN_PASSWORD | WebUI 登录密码 | admin123 |
 | SECRET_KEY | JWT 密钥 | change-me-in-production |
-| iptables_override_auto_apply | 应用覆盖时是否自动执行生成的 iptables 脚本（需 root/sudo） | false |
-| iptables_override_script_path | 生成的 iptables 覆盖脚本保存路径 | ./scripts/iptables-overrides-generated.sh |
+| IPTABLES_OVERRIDE_AUTO_APPLY | 应用覆盖时是否自动执行生成的 iptables 脚本（需 root/sudo） | false |
+| IPTABLES_OVERRIDE_SCRIPT_PATH | 生成的 iptables 脚本保存路径 | ./scripts/iptables-overrides-generated.sh |
 
 ## 3. Excel 导入格式
 
@@ -99,16 +111,18 @@ sudo bash scripts/iptables-setup.sh
 ## 4. 清除 iptables
 
 ```bash
-# 仅清除 PC 覆盖规则
+# 仅清除 PC 覆盖规则（恢复全部流量走默认 12345）
 sudo bash scripts/iptables-clear-overrides.sh
-# 清除全部 GOST 规则（若存在）
+
+# 清除全部 GOST 相关规则（若存在 scripts/iptables-clear.sh）
 sudo bash scripts/iptables-clear.sh
 ```
 
 ## 5. 故障排查
 
-- **登录失败 / 无法连接服务器**：前端通过 `backend:8000` 访问后端。请确认后端容器已启动。
-- **同步到 GOST 返回 502**：后端调用 GOST API 失败，通常是 GOST 未启动。先执行 `./scripts/start-gost.sh` 或 `./start.sh`，确认 GOST 监听 18081 端口。可用 `curl -u user:pass http://127.0.0.1:18081/api/config` 验证。
-- **GOST API 连接失败**：后端通过 `GOST_API_URL`（默认 `http://127.0.0.1:18081`）访问 GOST。使用 `network_mode: host` 时本机 GOST 用 127.0.0.1 即可；若 GOST 在另一台机器，改为实际 IP。
-- **透明代理不生效**：确认 iptables 已配置，且办公室流量路由到本机
-- **导入失败**：检查 Excel 格式，确保有「地址」「端口」列
+- **登录失败 / 无法连接服务器**：确认后端容器已启动；前端通过 Nginx 代理 /api 到后端。
+- **同步到 GOST 返回 502**：GOST 未启动或不可达。先执行 `./scripts/start-gost.sh` 或 `./start.sh`，用 `curl -u user:pass http://127.0.0.1:18081/api/config` 验证。
+- **GOST API 连接失败**：后端使用 `GOST_API_URL`（默认 `http://127.0.0.1:18081`）。`network_mode: host` 时本机 GOST 用 127.0.0.1；GOST 在别机时改为实际 IP。
+- **透明代理不生效**：确认已执行 iptables 脚本（`iptables-setup.sh` 或生成的 `iptables-overrides-generated.sh`），且办公室流量能路由到本机。
+- **PC 覆盖不生效**：确认已在 WebUI 点击「应用 iptables 覆盖」且脚本已在宿主机执行（或开启自动执行）；若未开自动执行，需手动 `sudo bash scripts/iptables-overrides-generated.sh`。
+- **导入失败**：检查 Excel 是否包含「地址」「端口」列。
