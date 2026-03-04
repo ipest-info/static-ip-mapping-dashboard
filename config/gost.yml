@@ -16,14 +16,14 @@ services:
     metadata:
       tproxy: true
   status:
-    createTime: 1772532891
+    createTime: 1772533025
     state: ready
     events:
-    - time: 1772532891
+    - time: 1772533025
       msg: service transparent-proxy is running
-    - time: 1772532891
+    - time: 1772533025
       msg: service transparent-proxy is ready
-    - time: 1772532891
+    - time: 1772533025
       msg: service transparent-proxy is listening on [::]:12345
 chains:
 - name: chain-0

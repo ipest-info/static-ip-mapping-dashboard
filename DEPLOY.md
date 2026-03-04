@@ -54,7 +54,18 @@ sudo bash scripts/iptables-setup.sh
 
 根据需要编辑 `scripts/iptables-setup.sh` 中的 `SKIP_NETS`（不代理的网段）。
 
-### 1.5 验证
+### 1.5 PC-代理映射生效（可选）
+
+在 WebUI「PC-代理映射」中为某 PC 手动指定代理后，需在宿主机执行覆盖规则脚本，流量才会真实走指定代理：
+
+```bash
+# 先执行 iptables-setup.sh，再执行：
+sudo bash scripts/iptables-apply-overrides.sh
+```
+
+脚本会从 WebUI API 拉取「手动指定」规则并写入 iptables，将对应源 IP 的流量 TPROXY 到 12346+ 端口（每代理一个端口）。环境变量：`GOST_WEBUI_URL`（默认 http://127.0.0.1）、`GOST_WEBUI_ADMIN_USER`、`GOST_WEBUI_ADMIN_PASSWORD`。清除覆盖规则：`sudo bash scripts/iptables-clear-overrides.sh`。
+
+### 1.6 验证
 
 - 访问 http://宿主机IP 打开 WebUI
 - 默认登录：admin / admin123
@@ -87,6 +98,9 @@ sudo bash scripts/iptables-setup.sh
 ## 4. 清除 iptables
 
 ```bash
+# 仅清除 PC 覆盖规则
+sudo bash scripts/iptables-clear-overrides.sh
+# 清除全部 GOST 规则（若存在）
 sudo bash scripts/iptables-clear.sh
 ```
 

@@ -167,8 +167,32 @@ def _to_gost_node(item: ProxyItem, index: int) -> dict:
     }
 
 
+# 单节点 chain 端口基址，用于 PC-代理覆盖：源 IP 匹配的流量 TPROXY 到 12346+proxy_index
+GOST_OVERRIDE_BASE_PORT = 12346
+
+
+def _parse_chain_list(resp) -> list:
+    """从 GET /config/chains 响应解析出 chain 名称列表。"""
+    raw = resp.json() if getattr(resp, "json", None) else {}
+    if isinstance(raw, dict) and "data" in raw:
+        data = raw["data"]
+        if isinstance(data, dict) and "list" in data:
+            return [c.get("name", c) if isinstance(c, dict) else str(c) for c in (data["list"] or [])]
+    return [c.get("name", c) if isinstance(c, dict) else str(c) for c in raw] if isinstance(raw, list) else []
+
+
+def _parse_service_list(resp) -> list:
+    """从 GET /config/services 响应解析出 service 名称列表。"""
+    raw = resp.json() if getattr(resp, "json", None) else {}
+    if isinstance(raw, dict) and "data" in raw:
+        data = raw["data"]
+        if isinstance(data, dict) and "list" in data:
+            return [s.get("name", s) if isinstance(s, dict) else str(s) for s in (data["list"] or [])]
+    return [s.get("name", s) if isinstance(s, dict) else str(s) for s in raw] if isinstance(raw, list) else []
+
+
 async def _sync_to_gost(nodes: list[dict]) -> None:
-    """通过更新 chain 同步 hop-0（路径与 gost_client 一致：/config/chains, /config/reload, POST /config 保存）。"""
+    """同步 chain-0（全部节点 Hash）+ 单节点 chain/service（12346+ 端口）用于 PC 覆盖。"""
     hop_data = {
         "name": "hop-0",
         "selector": {"strategy": "hash", "maxFails": 3, "failTimeout": "60s"},
@@ -184,10 +208,8 @@ async def _sync_to_gost(nodes: list[dict]) -> None:
         else:
             r.raise_for_status()
             raw = r.json()
-            # GOST API 可能返回 {data: chain} 或直接 chain；data 可能为 null（chain 实际不存在）
             chain = (raw.get("data", raw) if isinstance(raw, dict) else raw) or {}
             if not chain or chain.get("name") != "chain-0":
-                # GET 返回 200 但 chain 为空或非 chain-0，说明 chain-0 不存在，改为 POST 创建
                 chain_data = {"name": "chain-0", "hops": [hop_data]}
                 r_create = await client.post("/config/chains", json=chain_data)
                 r_create.raise_for_status()
@@ -206,7 +228,49 @@ async def _sync_to_gost(nodes: list[dict]) -> None:
                 if not r_put.is_success:
                     logger.warning("PUT chain 失败: status=%s body=%s", r_put.status_code, r_put.text[:500])
                 r_put.raise_for_status()
-        # 通过 GET /config 取回完整配置（含 chains/hops），再写 YAML 到文件，避免 POST /config 不导出动态配置
+
+        # 单节点 chain + 端口 12346+ 供 iptables PC 覆盖使用
+        r_chains = await client.get("/config/chains")
+        r_chains.raise_for_status()
+        chain_names = _parse_chain_list(r_chains)
+        r_svcs = await client.get("/config/services")
+        r_svcs.raise_for_status()
+        service_names = _parse_service_list(r_svcs)
+        max_single = 64
+        for i in range(1, max_single + 1):
+            cn = f"chain-{i}"
+            sn = f"transparent-proxy-{i}"
+            if cn in chain_names:
+                rd = await client.delete(f"/config/chains/{cn}")
+                if rd.status_code != 404:
+                    rd.raise_for_status()
+            if sn in service_names:
+                rd = await client.delete(f"/config/services/{sn}")
+                if rd.status_code != 404:
+                    rd.raise_for_status()
+        for i, node in enumerate(nodes):
+            cn = f"chain-{i + 1}"
+            sn = f"transparent-proxy-{i + 1}"
+            port = GOST_OVERRIDE_BASE_PORT + i
+            hop_single = {
+                "name": f"hop-single-{i}",
+                "selector": {"strategy": "fifo", "maxFails": 1, "failTimeout": "30s"},
+                "nodes": [node],
+            }
+            await client.post("/config/chains", json={"name": cn, "hops": [hop_single]})
+            svc = {
+                "name": sn,
+                "addr": f":{port}",
+                "handler": {
+                    "type": "red",
+                    "chain": cn,
+                    "metadata": {"sniffing": True, "sniffing.timeout": "5s", "sniffing.fallback": True, "tproxy": True},
+                },
+                "listener": {"type": "red", "metadata": {"tproxy": True}},
+                "sockopts": {"mark": 100},
+            }
+            await client.post("/config/services", json=svc)
+
         r_cfg = await client.get("/config", params={"format": "json"})
         r_cfg.raise_for_status()
         raw = r_cfg.json()
@@ -219,7 +283,6 @@ async def _sync_to_gost(nodes: list[dict]) -> None:
             os.makedirs(parent, exist_ok=True)
         with open(save_path, "w", encoding="utf-8") as f:
             yaml.dump(full_config, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
-
         await client.post("/config/reload")
 
 

@@ -12,6 +12,20 @@ from app.mapping import get_proxy_index_for_ip, expand_ip_range
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
 
+# 与 proxies 中一致：仅同步未过期且启用的代理
+def _filter_syncable(nodes):
+    from datetime import datetime
+    now = datetime.now()
+    out = []
+    for n in nodes:
+        if (getattr(n, "status", None) or "active") != "active":
+            continue
+        exp = getattr(n, "expires_at", None)
+        if exp is not None and exp <= now:
+            continue
+        out.append(n)
+    return out
+
 
 class PcAddRequest(BaseModel):
     ip_or_range: str
@@ -108,3 +122,28 @@ async def set_mapping_override(pc_id: int, req: OverrideRequest):
             raise HTTPException(status_code=404, detail="PC 不存在")
         await set_override(session, pc_id, req.proxy_node_id)
     return {"ok": True}
+
+
+@router.get("/iptables-overrides")
+async def get_iptables_overrides():
+    """返回 PC 覆盖规则，供 iptables 脚本使用：源网段 -> 端口 12346+proxy_index。"""
+    from app.api.proxies import GOST_OVERRIDE_BASE_PORT
+    async with async_session() as session:
+        proxies = await get_proxy_nodes(session)
+        pc_list = await get_pc_ips(session)
+        overrides = await get_overrides(session)
+    proxies = _filter_syncable(proxies)
+    node_id_to_index = {p.id: i for i, p in enumerate(proxies)}
+    result = []
+    for pc in pc_list:
+        proxy_node_id = overrides.get(pc.id)
+        if proxy_node_id is None:
+            continue
+        idx = node_id_to_index.get(proxy_node_id)
+        if idx is None:
+            continue
+        result.append({"source": pc.ip_or_range.strip(), "proxy_index": idx})
+    return {
+        "base_port": GOST_OVERRIDE_BASE_PORT,
+        "overrides": result,
+    }
