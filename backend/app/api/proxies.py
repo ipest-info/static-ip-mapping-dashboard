@@ -324,10 +324,10 @@ async def _sync_to_gost(nodes: list[dict]) -> None:
         with open(save_path, "w", encoding="utf-8") as f:
             yaml.dump(full_config, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
         logger.info("同步: 配置已写入 %s", save_path)
-        r_reload = await client.post("/config/reload")
-        _log_gost_response(r_reload, "POST", "/config/reload")
-        r_reload.raise_for_status()
-        logger.info("同步到 GOST 完成")
+        # r_reload = await client.post("/config/reload")
+        # _log_gost_response(r_reload, "POST", "/config/reload")
+        # r_reload.raise_for_status()
+        # logger.info("同步到 GOST 完成")
 
 
 
