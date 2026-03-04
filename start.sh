@@ -17,7 +17,17 @@ fi
 echo "GOST 已启动 (PID: $GOST_PID)"
 
 echo ""
-echo "=== 2. 启动后台管理 ==="
+echo "=== 2. 启动 Backend（venv/conda）==="
+./scripts/start-backend.sh -d
+sleep 2
+if [ -f logs/backend.pid ] && kill -0 "$(cat logs/backend.pid)" 2>/dev/null; then
+  echo "Backend 已启动 (端口 8000)"
+else
+  echo "Backend 启动可能失败，查看 logs/backend.log 或执行 ./scripts/start-backend.sh 前台排查"
+fi
+
+echo ""
+echo "=== 3. 启动 WebUI 前端（Docker）==="
 ./scripts/start-webui.sh
 
 echo ""
@@ -26,4 +36,5 @@ echo "GOST: 透明代理 12345, API 18081"
 echo "WebUI: http://localhost (admin / admin123)"
 echo ""
 echo "停止 GOST: kill $GOST_PID 或 ./scripts/stop-gost.sh"
-echo "停止 WebUI: docker compose down"
+echo "停止 Backend: ./scripts/stop-backend.sh"
+echo "停止前端: docker compose down"
