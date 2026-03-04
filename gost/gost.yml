@@ -16,7 +16,7 @@ services:
       metadata:
         sniffing: true
         sniffing.timeout: 5s
-        sniffing.fallback: true
+        sniffing.fallback: false
         tproxy: true
     listener:
       type: red

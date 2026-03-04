@@ -10,6 +10,7 @@ Swagger: https://api.gost.run/swagger-ui/?url=/docs/swagger.yaml#/Hop/createHopR
 """
 import csv
 import io
+import json
 import logging
 import os
 from datetime import datetime
@@ -38,6 +39,27 @@ from app.database import ProxyNode
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
 logger = logging.getLogger(__name__)
+
+# 同步时响应体最大日志长度
+_SYNC_LOG_BODY_MAX = 2000
+
+
+def _log_gost_response(r: httpx.Response, method: str, path: str, req_body: str | None = None) -> None:
+    """打印 GOST 请求与响应，便于排查同步问题。"""
+    try:
+        body = r.text
+        if len(body) > _SYNC_LOG_BODY_MAX:
+            body = body[: _SYNC_LOG_BODY_MAX] + "...(truncated)"
+    except Exception:
+        body = "(无法读取)"
+    logger.info(
+        "GOST [%s %s] status=%s | request=%s | response=%s",
+        method,
+        path,
+        r.status_code,
+        req_body[:500] + "..." if req_body and len(req_body) > 500 else (req_body or ""),
+        body,
+    )
 
 
 def _filter_syncable(nodes: list[ProxyNode]) -> list[ProxyNode]:
@@ -200,10 +222,14 @@ async def _sync_to_gost(nodes: list[dict]) -> None:
     }
     client = get_gost_client()
     async with client:
+        logger.info("同步到 GOST 开始，节点数=%s", len(nodes))
         r = await client.get("/config/chains/chain-0")
+        _log_gost_response(r, "GET", "/config/chains/chain-0")
         if r.status_code == 404:
             chain_data = {"name": "chain-0", "hops": [hop_data]}
+            req_json = json.dumps(chain_data, ensure_ascii=False)
             r_create = await client.post("/config/chains", json=chain_data)
+            _log_gost_response(r_create, "POST", "/config/chains", req_json)
             r_create.raise_for_status()
         else:
             r.raise_for_status()
@@ -211,7 +237,9 @@ async def _sync_to_gost(nodes: list[dict]) -> None:
             chain = (raw.get("data", raw) if isinstance(raw, dict) else raw) or {}
             if not chain or chain.get("name") != "chain-0":
                 chain_data = {"name": "chain-0", "hops": [hop_data]}
+                req_json = json.dumps(chain_data, ensure_ascii=False)
                 r_create = await client.post("/config/chains", json=chain_data)
+                _log_gost_response(r_create, "POST", "/config/chains", req_json)
                 r_create.raise_for_status()
             else:
                 hops = list(chain.get("hops") or [])
@@ -224,28 +252,35 @@ async def _sync_to_gost(nodes: list[dict]) -> None:
                 if not found:
                     hops.append(hop_data)
                 put_body = {"name": "chain-0", "hops": hops}
+                req_json = json.dumps(put_body, ensure_ascii=False)
                 r_put = await client.put("/config/chains/chain-0", json=put_body)
+                _log_gost_response(r_put, "PUT", "/config/chains/chain-0", req_json)
                 if not r_put.is_success:
                     logger.warning("PUT chain 失败: status=%s body=%s", r_put.status_code, r_put.text[:500])
                 r_put.raise_for_status()
 
         # 单节点 chain + 端口 12346+ 供 iptables PC 覆盖使用
         r_chains = await client.get("/config/chains")
+        _log_gost_response(r_chains, "GET", "/config/chains")
         r_chains.raise_for_status()
         chain_names = _parse_chain_list(r_chains)
         r_svcs = await client.get("/config/services")
+        _log_gost_response(r_svcs, "GET", "/config/services")
         r_svcs.raise_for_status()
         service_names = _parse_service_list(r_svcs)
+        logger.info("同步: 现有 chains=%s services=%s", len(chain_names), len(service_names))
         max_single = 64
         for i in range(1, max_single + 1):
             cn = f"chain-{i}"
             sn = f"transparent-proxy-{i}"
             if cn in chain_names:
                 rd = await client.delete(f"/config/chains/{cn}")
+                _log_gost_response(rd, "DELETE", f"/config/chains/{cn}")
                 if rd.status_code != 404:
                     rd.raise_for_status()
             if sn in service_names:
                 rd = await client.delete(f"/config/services/{sn}")
+                _log_gost_response(rd, "DELETE", f"/config/services/{sn}")
                 if rd.status_code != 404:
                     rd.raise_for_status()
         for i, node in enumerate(nodes):
@@ -257,7 +292,9 @@ async def _sync_to_gost(nodes: list[dict]) -> None:
                 "selector": {"strategy": "fifo", "maxFails": 1, "failTimeout": "30s"},
                 "nodes": [node],
             }
-            await client.post("/config/chains", json={"name": cn, "hops": [hop_single]})
+            r_chain = await client.post("/config/chains", json={"name": cn, "hops": [hop_single]})
+            _log_gost_response(r_chain, "POST", "/config/chains", json.dumps({"name": cn, "hops": [hop_single]}, ensure_ascii=False))
+            r_chain.raise_for_status()
             svc = {
                 "name": sn,
                 "addr": f":{port}",
@@ -269,9 +306,12 @@ async def _sync_to_gost(nodes: list[dict]) -> None:
                 "listener": {"type": "red", "metadata": {"tproxy": True}},
                 "sockopts": {"mark": 100},
             }
-            await client.post("/config/services", json=svc)
+            r_svc = await client.post("/config/services", json=svc)
+            _log_gost_response(r_svc, "POST", "/config/services", json.dumps(svc, ensure_ascii=False))
+            r_svc.raise_for_status()
 
         r_cfg = await client.get("/config", params={"format": "json"})
+        _log_gost_response(r_cfg, "GET", "/config?format=json")
         r_cfg.raise_for_status()
         raw = r_cfg.json()
         full_config = raw.get("data", raw) if isinstance(raw, dict) and "data" in raw else raw
@@ -283,7 +323,11 @@ async def _sync_to_gost(nodes: list[dict]) -> None:
             os.makedirs(parent, exist_ok=True)
         with open(save_path, "w", encoding="utf-8") as f:
             yaml.dump(full_config, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
-        await client.post("/config/reload")
+        logger.info("同步: 配置已写入 %s", save_path)
+        r_reload = await client.post("/config/reload")
+        _log_gost_response(r_reload, "POST", "/config/reload")
+        r_reload.raise_for_status()
+        logger.info("同步到 GOST 完成")
 
 
 
