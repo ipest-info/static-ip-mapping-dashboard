@@ -38,3 +38,13 @@ export function removePc(pcId: number) {
 export function setOverride(pcId: number, proxyNodeId: number | null) {
   return api.put(`/api/mappings/override/${pcId}`, { proxy_node_id: proxyNodeId })
 }
+
+export function applyIptablesOverrides() {
+  return api.post<{
+    ok: boolean
+    script_path: string
+    executed: boolean
+    message: string
+    overrides_count: number
+  }>('/api/mappings/apply-iptables-overrides')
+}

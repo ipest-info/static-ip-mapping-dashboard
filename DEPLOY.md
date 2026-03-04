@@ -56,14 +56,13 @@ sudo bash scripts/iptables-setup.sh
 
 ### 1.5 PC-代理映射生效（可选）
 
-在 WebUI「PC-代理映射」中为某 PC 手动指定代理后，需在宿主机执行覆盖规则脚本，流量才会真实走指定代理：
+在 WebUI「PC-代理映射」中为某 PC 手动指定代理后，需生成并执行 iptables 覆盖脚本，流量才会真实走指定代理：
 
-```bash
-# 先执行 iptables-setup.sh，再执行：
-sudo bash scripts/iptables-apply-overrides.sh
-```
-
-脚本会从 WebUI API 拉取「手动指定」规则并写入 iptables，将对应源 IP 的流量 TPROXY 到 12346+ 端口（每代理一个端口）。环境变量：`GOST_WEBUI_URL`（默认 http://127.0.0.1）、`GOST_WEBUI_ADMIN_USER`、`GOST_WEBUI_ADMIN_PASSWORD`。清除覆盖规则：`sudo bash scripts/iptables-clear-overrides.sh`。
+- 在 WebUI 调用「应用 iptables 覆盖」（或 POST `/api/mappings/apply-iptables-overrides`）。后端会**生成完整脚本**并保存到配置路径（默认 `scripts/iptables-overrides-generated.sh`）。
+- 配置项（见 2. 环境变量）：
+  - **iptables_override_auto_apply**：为 `true` 时，应用覆盖时由 Python 自动执行生成的脚本（需宿主机上运行后端且能无密码 sudo）。
+  - **iptables_override_script_path**：生成的脚本保存路径。
+- 若未开启自动执行，可手动运行：`sudo bash scripts/iptables-overrides-generated.sh`（或执行 `scripts/iptables-apply-overrides.sh`，会转而执行上述生成脚本）。清除覆盖规则：`sudo bash scripts/iptables-clear-overrides.sh`。
 
 ### 1.6 验证
 
@@ -82,6 +81,8 @@ sudo bash scripts/iptables-apply-overrides.sh
 | ADMIN_USER | WebUI 登录用户名 | admin |
 | ADMIN_PASSWORD | WebUI 登录密码 | admin123 |
 | SECRET_KEY | JWT 密钥 | change-me-in-production |
+| iptables_override_auto_apply | 应用覆盖时是否自动执行生成的 iptables 脚本（需 root/sudo） | false |
+| iptables_override_script_path | 生成的 iptables 覆盖脚本保存路径 | ./scripts/iptables-overrides-generated.sh |
 
 ## 3. Excel 导入格式
 

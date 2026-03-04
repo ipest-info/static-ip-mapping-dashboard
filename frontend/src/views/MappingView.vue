@@ -6,6 +6,7 @@ import {
   batchAddPc,
   removePc,
   setOverride,
+  applyIptablesOverrides,
   type MappingItem,
 } from '@/api/mappings'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -19,6 +20,7 @@ const newIp = ref('')
 const newRemark = ref('')
 const batchText = ref('')
 const addLoading = ref(false)
+const applyLoading = ref(false)
 
 async function load() {
   loading.value = true
@@ -101,6 +103,22 @@ async function handleOverride(m: MappingItem, proxyId: number | null) {
   }
 }
 
+async function handleApplyIptablesOverrides() {
+  applyLoading.value = true
+  try {
+    const { data } = await applyIptablesOverrides()
+    ElMessage.success(data.message || '已生成并保存脚本')
+    if (data.executed) {
+      ElMessage.success('iptables 规则已应用')
+    }
+  } catch (e: unknown) {
+    const err = e as { response?: { data?: { detail?: string } } }
+    ElMessage.error(err.response?.data?.detail || '应用失败')
+  } finally {
+    applyLoading.value = false
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -111,6 +129,9 @@ onMounted(load)
         <div class="card-header">
           <span class="title">PC IP ↔ 代理映射</span>
           <div class="actions">
+            <el-button :loading="applyLoading" @click="handleApplyIptablesOverrides">
+              应用 iptables 覆盖
+            </el-button>
             <el-button type="primary" @click="addDialogVisible = true">
               添加 PC
             </el-button>
@@ -119,7 +140,7 @@ onMounted(load)
         </div>
       </template>
       <el-alert type="info" :closable="false" show-icon style="margin-bottom: 16px">
-        Hash 策略按源 IP 自动分配代理。可手动指定某 PC 固定使用某代理（覆盖自动分配）。
+        Hash 策略按源 IP 自动分配代理。可手动指定某 PC 固定使用某代理；指定后点击「应用 iptables 覆盖」生成并可选执行脚本，宿主机流量才会按覆盖生效。
       </el-alert>
       <el-table :data="mappings" v-loading="loading" stripe>
         <el-table-column prop="pc_ip" label="PC IP / 网段" min-width="140">

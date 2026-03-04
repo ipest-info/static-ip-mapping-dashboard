@@ -1,4 +1,7 @@
 """PC IP <-> 代理映射管理与查看"""
+import logging
+import os
+import subprocess
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -6,11 +9,16 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.api.auth import get_current_user
-from app.database import async_session, PcIp, ProxyNode
+from app.config import settings
 from app.crud import get_proxy_nodes, get_pc_ips, add_pc_ip, delete_pc_ip, batch_add_pc_ips, get_overrides, set_override
+from app.database import async_session, PcIp, ProxyNode
 from app.mapping import get_proxy_index_for_ip, expand_ip_range
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
+logger = logging.getLogger(__name__)
+
+# 与 proxies 中 GOST_OVERRIDE_BASE_PORT 一致
+IPTABLES_OVERRIDE_BASE_PORT = 12346
 
 # 与 proxies 中一致：仅同步未过期且启用的代理
 def _filter_syncable(nodes):
@@ -126,8 +134,7 @@ async def set_mapping_override(pc_id: int, req: OverrideRequest):
 
 @router.get("/iptables-overrides")
 async def get_iptables_overrides():
-    """返回 PC 覆盖规则，供 iptables 脚本使用：源网段 -> 端口 12346+proxy_index。"""
-    from app.api.proxies import GOST_OVERRIDE_BASE_PORT
+    """返回 PC 覆盖规则（源网段 -> 端口 12346+proxy_index），供调试或外部使用。"""
     async with async_session() as session:
         proxies = await get_proxy_nodes(session)
         pc_list = await get_pc_ips(session)
@@ -144,6 +151,123 @@ async def get_iptables_overrides():
             continue
         result.append({"source": pc.ip_or_range.strip(), "proxy_index": idx})
     return {
-        "base_port": GOST_OVERRIDE_BASE_PORT,
+        "base_port": IPTABLES_OVERRIDE_BASE_PORT,
         "overrides": result,
     }
+
+
+# 与 scripts/iptables-setup.sh 一致，用于生成自包含脚本
+_GOST_DEFAULT_PORT = 12345
+_GOST_MARK = 100
+_SKIP_NETS = "127.0.0.0/8 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12"
+
+
+def _generate_iptables_script_content(overrides: list[tuple[str, int]], base_port: int) -> str:
+    """生成完整的 iptables 脚本：含默认 12345 转发 + PC 覆盖（12346+），可单独运行。"""
+    lines = [
+        "#!/bin/bash",
+        "# 由 WebUI 自动生成，请勿手改。含默认透明代理 12345 与 PC-代理覆盖 12346+。",
+        "# 需 root 运行。",
+        "set -e",
+        "",
+        f"GOST_PORT={_GOST_DEFAULT_PORT}",
+        f"GOST_MARK={_GOST_MARK}",
+        f'SKIP_NETS="{_SKIP_NETS}"',
+        "",
+        "# IPv4 策略路由（TPROXY 用）",
+        "ip rule add fwmark 1 lookup 100 2>/dev/null || true",
+        "ip route add local default dev lo table 100 2>/dev/null || true",
+        "",
+        "# 默认链：未匹配覆盖的流量 TPROXY 到 12345",
+        "iptables -t mangle -N GOST 2>/dev/null || iptables -t mangle -F GOST",
+        "for net in $SKIP_NETS; do iptables -t mangle -A GOST -p tcp -d $net -j RETURN; done",
+        "iptables -t mangle -A GOST -p tcp -d 255.255.255.255/32 -j RETURN",
+        "iptables -t mangle -A GOST -p tcp -m mark --mark $GOST_MARK -j RETURN",
+        "iptables -t mangle -A GOST -p tcp -j TPROXY --tproxy-mark 0x1/0x1 --on-port $GOST_PORT",
+        "",
+        "# 覆盖链：源 IP 匹配的流量 TPROXY 到 12346+proxy_index",
+        "iptables -t mangle -N GOST_OVERRIDE 2>/dev/null || iptables -t mangle -F GOST_OVERRIDE",
+        "",
+    ]
+    for source, idx in overrides:
+        if not source:
+            continue
+        port = base_port + idx
+        source_safe = source.replace('"', '\\"')
+        lines.append(f'iptables -t mangle -A GOST_OVERRIDE -p tcp -s "{source_safe}" -j TPROXY --tproxy-mark 0x1/0x1 --on-port {port}')
+    lines.extend([
+        "",
+        "# 未匹配覆盖的流量走默认链（12345）",
+        "iptables -t mangle -A GOST_OVERRIDE -p tcp -j GOST",
+        "",
+        "# PREROUTING：先走覆盖链，未匹配的经 -j GOST 走默认 12345",
+        "if ! iptables -t mangle -C PREROUTING -p tcp -j GOST_OVERRIDE 2>/dev/null; then",
+        "  iptables -t mangle -I PREROUTING 1 -p tcp -j GOST_OVERRIDE",
+        "fi",
+        "",
+        "# 本机流量 OUTPUT",
+        "iptables -t mangle -N GOST_LOCAL 2>/dev/null || iptables -t mangle -F GOST_LOCAL",
+        "for net in $SKIP_NETS; do iptables -t mangle -A GOST_LOCAL -p tcp -d $net -j RETURN; done",
+        "iptables -t mangle -A GOST_LOCAL -p tcp -d 255.255.255.255/32 -j RETURN",
+        "iptables -t mangle -A GOST_LOCAL -p tcp -m mark --mark $GOST_MARK -j RETURN",
+        "iptables -t mangle -A GOST_LOCAL -p tcp -j MARK --set-mark 1",
+        "iptables -t mangle -D OUTPUT -p tcp -j GOST_LOCAL 2>/dev/null || true",
+        "iptables -t mangle -A OUTPUT -p tcp -j GOST_LOCAL",
+        "",
+        'echo "iptables 已配置：默认 12345，覆盖规则已应用"',
+    ])
+    return "\n".join(lines)
+
+
+@router.post("/apply-iptables-overrides")
+async def apply_iptables_overrides():
+    """生成完整 iptables 覆盖脚本并写入配置路径；若配置开启则用 Python 调用执行（需 root/sudo）。"""
+    async with async_session() as session:
+        proxies = await get_proxy_nodes(session)
+        pc_list = await get_pc_ips(session)
+        overrides_map = await get_overrides(session)
+    proxies = _filter_syncable(proxies)
+    node_id_to_index = {p.id: i for i, p in enumerate(proxies)}
+    overrides_list = []
+    for pc in pc_list:
+        proxy_node_id = overrides_map.get(pc.id)
+        if proxy_node_id is None:
+            continue
+        idx = node_id_to_index.get(proxy_node_id)
+        if idx is None:
+            continue
+        overrides_list.append((pc.ip_or_range.strip(), idx))
+    content = _generate_iptables_script_content(overrides_list, IPTABLES_OVERRIDE_BASE_PORT)
+    path = settings.iptables_override_script_path
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(content)
+    os.chmod(path, 0o750)
+    executed = False
+    msg = f"脚本已生成并保存至 {path}"
+    if settings.iptables_override_auto_apply:
+        try:
+            subprocess.run(
+                ["sudo", "bash", os.path.abspath(path)],
+                check=True,
+                timeout=30,
+                capture_output=True,
+                text=True,
+            )
+            executed = True
+            msg += "；已执行成功"
+        except subprocess.CalledProcessError as e:
+            logger.warning("执行 iptables 脚本失败: %s %s", e.stderr, e)
+            raise HTTPException(
+                status_code=502,
+                detail=f"脚本已保存，但执行失败（需 root/sudo）: {e.stderr or str(e)}",
+            )
+        except FileNotFoundError:
+            raise HTTPException(status_code=502, detail="未找到 sudo，无法自动执行")
+        except subprocess.TimeoutExpired:
+            raise HTTPException(status_code=502, detail="执行脚本超时")
+    else:
+        msg += "。当前未开启自动执行，请手动运行: sudo bash " + path
+    return {"ok": True, "script_path": path, "executed": executed, "message": msg, "overrides_count": len(overrides_list)}
