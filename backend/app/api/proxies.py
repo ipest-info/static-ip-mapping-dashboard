@@ -218,6 +218,7 @@ async def _sync_to_gost(nodes: list[dict]) -> None:
     hop_data = {
         "name": "hop-0",
         "selector": {"strategy": "hash", "maxFails": 3, "failTimeout": "60s"},
+        "sockopts": {"mark": 100},
         "nodes": nodes,
     }
     client = get_gost_client()
@@ -290,6 +291,7 @@ async def _sync_to_gost(nodes: list[dict]) -> None:
             hop_single = {
                 "name": f"hop-single-{i}",
                 "selector": {"strategy": "fifo", "maxFails": 1, "failTimeout": "30s"},
+                "sockopts": {"mark": 100},
                 "nodes": [node],
             }
             r_chain = await client.post("/config/chains", json={"name": cn, "hops": [hop_single]})
@@ -304,7 +306,6 @@ async def _sync_to_gost(nodes: list[dict]) -> None:
                     "metadata": {"sniffing": True, "sniffing.timeout": "5s", "sniffing.fallback": True, "tproxy": True},
                 },
                 "listener": {"type": "red", "metadata": {"tproxy": True}},
-                "sockopts": {"mark": 100},
             }
             r_svc = await client.post("/config/services", json=svc)
             _log_gost_response(r_svc, "POST", "/config/services", json.dumps(svc, ensure_ascii=False))

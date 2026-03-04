@@ -10,6 +10,10 @@ iptables -t mangle -D PREROUTING -p tcp -j GOST_OVERRIDE 2>/dev/null || true
 iptables -t mangle -F GOST_OVERRIDE 2>/dev/null || true
 iptables -t mangle -X GOST_OVERRIDE 2>/dev/null || true
 
+iptables -t mangle -D PREROUTING -p tcp -m socket -j DIVERT 2>/dev/null || true
+iptables -t mangle -F DIVERT 2>/dev/null || true
+iptables -t mangle -X DIVERT 2>/dev/null || true
+
 iptables -t mangle -D PREROUTING -p tcp -j GOST 2>/dev/null || true
 iptables -t mangle -F GOST 2>/dev/null || true
 iptables -t mangle -X GOST 2>/dev/null || true
