@@ -1,13 +1,12 @@
 #!/bin/bash
-# 本地启动 Backend（使用 venv 或 conda）
+# 本地启动 Backend（使用 conda 环境 gost-webui）
 # 用法: ./scripts/start-backend.sh [ -d | --daemon ]  不加参数为前台运行，-d 为后台
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 BACKEND_DIR="$PROJECT_DIR/backend"
-VENV_DIR="$PROJECT_DIR/venv"
-VENV_DIR_ALT="$PROJECT_DIR/.venv"
+CONDA_ENV_NAME="gost-webui"
 REQUIREMENTS="$BACKEND_DIR/requirements.txt"
 LOG_DIR="$PROJECT_DIR/logs"
 PID_FILE="$PROJECT_DIR/logs/backend.pid"
@@ -20,39 +19,22 @@ done
 cd "$PROJECT_DIR"
 mkdir -p "$LOG_DIR"
 
-# 选择并激活 Python 环境：优先 conda（CONDA_ENV），否则 venv
-activate_script=""
-if [ -n "$CONDA_ENV" ]; then
-  if command -v conda >/dev/null 2>&1; then
-    eval "$(conda shell.bash hook 2>/dev/null)" || true
-    if conda activate "$CONDA_ENV" 2>/dev/null; then
-      echo "使用 conda 环境: $CONDA_ENV"
-    else
-      echo "未找到 conda 环境 $CONDA_ENV，尝试 venv"
-      CONDA_ENV=""
-    fi
-  else
-    echo "已设置 CONDA_ENV 但未找到 conda，尝试 venv"
-    CONDA_ENV=""
-  fi
+if ! command -v conda >/dev/null 2>&1; then
+  echo "错误: 未找到 conda，请先安装 Miniconda 或 Anaconda"
+  exit 1
 fi
 
-if [ -z "$CONDA_ENV" ]; then
-  for v in "$VENV_DIR_ALT" "$VENV_DIR"; do
-    if [ -d "$v" ] && [ -f "$v/bin/activate" ]; then
-      activate_script="$v/bin/activate"
-      break
-    fi
-  done
-  if [ -z "$activate_script" ]; then
-    echo "未找到 venv，正在创建 $VENV_DIR ..."
-    python3 -m venv "$VENV_DIR"
-    activate_script="$VENV_DIR/bin/activate"
-  fi
-  echo "使用 venv: $activate_script"
-  # shellcheck source=/dev/null
-  source "$activate_script"
+# 初始化 conda（供当前 shell 使用）
+eval "$(conda shell.bash hook 2>/dev/null)" || true
+
+# 若不存在则创建 conda 环境 gost-webui（Python 3.10）
+if ! conda activate "$CONDA_ENV_NAME" 2>/dev/null; then
+  echo "未找到 conda 环境 $CONDA_ENV_NAME，正在创建 (Python 3.10)..."
+  conda create -n "$CONDA_ENV_NAME" python=3.10 -y
+  conda activate "$CONDA_ENV_NAME"
 fi
+conda activate "$CONDA_ENV_NAME"
+echo "使用 conda 环境: $CONDA_ENV_NAME"
 
 # 安装/更新依赖
 if [ -f "$REQUIREMENTS" ]; then

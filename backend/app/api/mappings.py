@@ -159,6 +159,8 @@ async def get_iptables_overrides():
 # 与 scripts/iptables-setup.sh 一致，用于生成自包含脚本
 _GOST_DEFAULT_PORT = 12345
 _GOST_MARK = 100
+# 不代理的内网网段，需与 iptables-setup.sh 的 SKIP_NETS 一致
+_SKIP_NETS = "127.0.0.0/8 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12"
 
 
 def _generate_iptables_script_content(overrides: list[tuple[str, int]], base_port: int) -> str:
@@ -172,8 +174,8 @@ def _generate_iptables_script_content(overrides: list[tuple[str, int]], base_por
         f"GOST_PORT={_GOST_DEFAULT_PORT}",
         f"GOST_MARK={_GOST_MARK}",
         "",
-        "# 从本机网卡自动获取 IPv4，仅目标为本机 IP 的流量不经过 GOST",
-        'SKIP_NETS="127.0.0.0/8"',
+        "# 内网网段 + 本机网卡 IPv4 的流量不经过 GOST（与 iptables-setup.sh 一致）",
+        f'SKIP_NETS="{_SKIP_NETS}"',
         'while read -r ip; do [ -n "$ip" ] && SKIP_NETS="$SKIP_NETS $ip"; done < <(ip -4 addr show scope global 2>/dev/null | grep -oE "inet [0-9.]+" | awk \'{print $2}\')',
         "",
         "# IPv4 策略路由（TPROXY 用）",

@@ -10,7 +10,7 @@ GOST_MARK=100
 
 # 仅目标为本机 IP 的流量不经过 GOST（发往其它地址的流量包括局域网都经 GOST 转发）
 # 自动从本机网卡获取 IPv4 地址并加入跳过列表；也可在下方手动追加 SKIP_NETS
-SKIP_NETS="127.0.0.0/8"
+SKIP_NETS="127.0.0.0/8 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12"
 while read -r ip; do
   [ -n "$ip" ] && SKIP_NETS="$SKIP_NETS $ip"
 done < <(ip -4 addr show scope global 2>/dev/null | grep -oE 'inet [0-9.]+' | awk '{print $2}')
