@@ -303,7 +303,7 @@ async def _sync_to_gost(nodes: list[dict]) -> None:
                 "handler": {
                     "type": "red",
                     "chain": cn,
-                    "metadata": {"sniffing": True, "sniffing.timeout": "5s", "sniffing.fallback": True, "tproxy": True},
+                    "metadata": {"sniffing": True, "sniffing.timeout": "5s", "sniffing.fallback": False, "tproxy": True},
                 },
                 "listener": {"type": "red", "metadata": {"tproxy": True}},
             }
