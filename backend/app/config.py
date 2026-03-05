@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     # 同步后保存配置到文件的路径（相对后端进程 cwd 或绝对路径；Docker 下可挂载目录并设如 /app/config/gost.yml）
     gost_config_save_path: str = "./config/gost.yml"
     # PC-代理覆盖：是否在「应用 iptables 覆盖」时由 Python 自动执行生成的脚本（需 root/sudo）
-    iptables_override_auto_apply: bool = False
+    iptables_override_auto_apply: bool = True
     # 生成的 iptables 覆盖脚本保存路径（仅生成并保存；当 auto_apply 为 True 时会执行该脚本）
     iptables_override_script_path: str = "./scripts/iptables-overrides-generated.sh"
     secret_key: str = "change-me-in-production"

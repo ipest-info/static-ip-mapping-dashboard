@@ -1,6 +1,6 @@
 #!/bin/bash
 # 本地启动 Backend（使用 conda 环境 gost-webui）
-# 用法: ./scripts/start-backend.sh [ -d | --daemon ]  不加参数为前台运行，-d 为后台
+# 用法: ./scripts/start-backend.sh  默认后台启动并写日志；-f | --foreground 为前台运行
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -9,11 +9,15 @@ BACKEND_DIR="$PROJECT_DIR/backend"
 CONDA_ENV_NAME="gost-webui"
 REQUIREMENTS="$BACKEND_DIR/requirements.txt"
 LOG_DIR="$PROJECT_DIR/logs"
-PID_FILE="$PROJECT_DIR/logs/backend.pid"
+LOG_FILE="$LOG_DIR/backend.log"
+PID_FILE="$LOG_DIR/backend.pid"
 
-DAEMON=false
+DAEMON=true
 for arg in "$@"; do
-  [ "$arg" = "-d" ] || [ "$arg" = "--daemon" ] && DAEMON=true && break
+  if [ "$arg" = "-f" ] || [ "$arg" = "--foreground" ]; then
+    DAEMON=false
+    break
+  fi
 done
 
 cd "$PROJECT_DIR"
@@ -44,9 +48,9 @@ fi
 # 启动 uvicorn（工作目录为 backend，便于读 config 等）
 cd "$BACKEND_DIR"
 if [ "$DAEMON" = true ]; then
-  nohup python run.py >> "$LOG_DIR/backend.log" 2>&1 &
+  nohup python run.py >> "$LOG_FILE" 2>&1 &
   echo $! > "$PID_FILE"
-  echo "Backend 已在后台启动 (PID: $(cat "$PID_FILE"))，日志: $LOG_DIR/backend.log"
+  echo "Backend 已在后台启动 (PID: $(cat "$PID_FILE"))，日志: $LOG_FILE"
   echo "停止: ./scripts/stop-backend.sh 或 kill \$(cat $PID_FILE)"
 else
   exec python run.py
