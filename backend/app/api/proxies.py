@@ -271,20 +271,28 @@ async def _sync_to_gost(nodes: list[dict]) -> None:
         r_svcs.raise_for_status()
         service_names = _parse_service_list(r_svcs)
         logger.info("同步: 现有 chains=%s services=%s", len(chain_names), len(service_names))
-        max_single = 64
-        for i in range(1, max_single + 1):
-            cn = f"chain-{i}"
-            sn = f"transparent-proxy-{i}"
-            if cn in chain_names:
+
+        # 关键：按“现有列表”动态清理，避免残留 chain-65/chain-xx 导致 POST already exists
+        for cn in chain_names:
+            cn = str(cn or "")
+            if cn == "chain-0":
+                continue
+            if cn.startswith("chain-"):
                 rd = await client.delete(f"/config/chains/{cn}")
                 _log_gost_response(rd, "DELETE", f"/config/chains/{cn}")
                 if rd.status_code != 404:
                     rd.raise_for_status()
-            if sn in service_names:
+
+        for sn in service_names:
+            sn = str(sn or "")
+            if sn == "transparent-proxy":
+                continue
+            if sn.startswith("transparent-proxy-"):
                 rd = await client.delete(f"/config/services/{sn}")
                 _log_gost_response(rd, "DELETE", f"/config/services/{sn}")
                 if rd.status_code != 404:
                     rd.raise_for_status()
+
         for i, node in enumerate(nodes):
             cn = f"chain-{i + 1}"
             sn = f"transparent-proxy-{i + 1}"
@@ -479,8 +487,13 @@ async def batch_update_status(body: BatchStatusBody):
         await _sync_to_gost(gost_nodes)
     except httpx.HTTPError as e:
         logger.exception("批量更新状态后同步 GOST 失败: %s", _format_gost_error(e))
-        raise HTTPException(status_code=502, detail=f"状态已更新，但同步到 GOST 失败: {_format_gost_error(e)}")
-    return {"ok": True, "updated": updated, "message": f"已更新 {updated} 个代理状态并已同步到 GOST"}
+        return {
+            "ok": True,
+            "updated": updated,
+            "sync_ok": False,
+            "message": f"已更新 {updated} 个代理状态，但同步到 GOST 失败: {_format_gost_error(e)}",
+        }
+    return {"ok": True, "updated": updated, "sync_ok": True, "message": f"已更新 {updated} 个代理状态并已同步到 GOST"}
 
 
 @router.get("/{node_id}")

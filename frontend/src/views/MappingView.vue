@@ -95,8 +95,13 @@ async function handleRemove(m: MappingItem) {
 
 async function handleOverride(m: MappingItem, proxyId: number | null) {
   try {
-    await setOverride(m.pc_ip_id, proxyId)
+    const { data } = await setOverride(m.pc_ip_id, proxyId)
     ElMessage.success(proxyId ? '已指定代理' : '已清除指定')
+    if (data.iptables?.ok === false) {
+      ElMessage.warning(data.iptables.error || '映射已保存，但自动应用 iptables 失败')
+    } else if (data.iptables?.executed) {
+      ElMessage.success('iptables 覆盖已自动应用')
+    }
     await load()
   } catch {
     ElMessage.error('操作失败')

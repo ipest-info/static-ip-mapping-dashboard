@@ -228,7 +228,11 @@ async function handleBatchStatus(status: 'active' | 'paused') {
   batchLoading.value = true
   try {
     const { data } = await batchUpdateStatus(rows.map((r) => r.id), status)
-    ElMessage.success(data.message || `已更新 ${data.updated} 个`)
+    if (data.sync_ok === false) {
+      ElMessage.warning(data.message || `已更新 ${data.updated} 个，但同步到 GOST 失败`)
+    } else {
+      ElMessage.success(data.message || `已更新 ${data.updated} 个`)
+    }
     await loadProxies()
   } catch (err: unknown) {
     const e = err as { response?: { data?: { detail?: string } } }

@@ -30,7 +30,10 @@ export interface ProxyCreate {
 }
 
 export function batchUpdateStatus(ids: number[], status: 'active' | 'paused') {
-  return api.post<{ ok: boolean; updated: number; message: string }>('/api/proxies/batch-status', { ids, status })
+  return api.post<{ ok: boolean; updated: number; sync_ok?: boolean; message: string }>(
+    '/api/proxies/batch-status',
+    { ids, status },
+  )
 }
 
 export function listProxies() {

@@ -129,7 +129,13 @@ async def set_mapping_override(pc_id: int, req: OverrideRequest):
         if not r.scalar_one_or_none():
             raise HTTPException(status_code=404, detail="PC 不存在")
         await set_override(session, pc_id, req.proxy_node_id)
-    return {"ok": True}
+    # 修改映射后自动应用 iptables 覆盖（避免前端还需要手动点按钮）
+    try:
+        applied = await apply_iptables_overrides()
+        return {"ok": True, "iptables": {"ok": True, **applied}}
+    except HTTPException as e:
+        # 映射已保存，但脚本执行可能失败（缺 sudo / 非 root / iptables 不可用等）
+        return {"ok": True, "iptables": {"ok": False, "error": str(e.detail)}}
 
 
 @router.get("/iptables-overrides")
