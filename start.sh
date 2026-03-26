@@ -32,7 +32,7 @@ echo "=== 3. 启动 WebUI 前端（Docker）==="
 
 echo ""
 echo "=== 启动完成 ==="
-echo "GOST: 透明代理 12345, API 18081"
+echo "GOST: 透明代理 12345, API 1081"
 echo "WebUI: http://localhost (admin / admin123)"
 echo ""
 echo "停止 GOST: kill $GOST_PID 或 ./scripts/stop-gost.sh"

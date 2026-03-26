@@ -9,8 +9,8 @@ services:
   #   volumes:
   #     - ./data:/app/data
   #   environment:
-  #     # network_mode: host 时 127.0.0.1 即宿主机，GOST 在宿主机监听 18081
-  #     - GOST_API_URL=http://127.0.0.1:18081
+  #     # network_mode: host 时 127.0.0.1 即宿主机，GOST 在宿主机监听 1081
+  #     - GOST_API_URL=http://127.0.0.1:1081
   #     - GOST_API_USER=user
   #     - GOST_API_PASS=pass
   #     - SECRET_KEY=change-me-in-production

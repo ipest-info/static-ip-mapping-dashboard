@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.auth import get_current_user
 from app.api.gost import get_gost_client
 from app.config import settings
+from app.proxy_health import check_all_once
 from app.database import async_session
 from app.crud import (
     get_proxy_nodes,
@@ -361,7 +362,7 @@ async def import_proxies(file: UploadFile):
     except httpx.HTTPError as e:
         logger.exception("GOST 同步失败（导入）: %s", _format_gost_error(e))
         raw = str(e)
-        hint = "无法连接 GOST，请确认 GOST 已启动（./scripts/start-gost.sh）且监听 18081 端口" if ("Connection refused" in raw or "connect" in raw.lower() or "all connection attempts failed" in raw.lower()) else ""
+        hint = "无法连接 GOST，请确认 GOST 已启动（./scripts/start-gost.sh）且监听 1081 端口" if ("Connection refused" in raw or "connect" in raw.lower() or "all connection attempts failed" in raw.lower()) else ""
         detail = _format_gost_error(e)
         raise HTTPException(status_code=502, detail=f"GOST 同步失败: {detail}" + (f" 建议: {hint}" if hint else ""))
     return {"ok": True, "count": len(items), "message": f"成功导入 {len(items)} 个代理节点"}
@@ -388,7 +389,7 @@ async def sync_to_gost():
     except httpx.HTTPError as e:
         logger.exception("GOST 同步失败: %s", _format_gost_error(e))
         raw = str(e)
-        hint = "无法连接 GOST，请确认 GOST 已启动（./scripts/start-gost.sh）且监听 18081 端口" if ("Connection refused" in raw or "connect" in raw.lower() or "all connection attempts failed" in raw.lower()) else ""
+        hint = "无法连接 GOST，请确认 GOST 已启动（./scripts/start-gost.sh）且监听 1081 端口" if ("Connection refused" in raw or "connect" in raw.lower() or "all connection attempts failed" in raw.lower()) else ""
         detail = _format_gost_error(e)
         raise HTTPException(status_code=502, detail=f"GOST 同步失败: {detail}" + (f" 建议: {hint}" if hint else ""))
     return {"ok": True, "count": len(items), "message": f"成功同步 {len(items)} 个代理到 GOST" if items else "已清空 GOST 代理节点"}
@@ -398,6 +399,10 @@ def _node_to_item(n: ProxyNode) -> dict:
     created_at = getattr(n, "created_at", None)
     expires_at = getattr(n, "expires_at", None)
     status = getattr(n, "status", None) or "active"
+    last_check_at = getattr(n, "last_check_at", None)
+    last_ok = getattr(n, "last_ok", None)
+    last_latency_ms = getattr(n, "last_latency_ms", None)
+    last_error = getattr(n, "last_error", None)
     return {
         "id": n.id,
         "name": f"proxy-{n.sort_order + 1}",
@@ -410,6 +415,10 @@ def _node_to_item(n: ProxyNode) -> dict:
         "status": status,
         "created_at": created_at.isoformat() if created_at else None,
         "expires_at": expires_at.isoformat() if expires_at else None,
+        "last_check_at": last_check_at.isoformat() if last_check_at else None,
+        "last_ok": bool(last_ok) if last_ok is not None else None,
+        "last_latency_ms": last_latency_ms,
+        "last_error": last_error,
         "connector": {
             "type": "http" if (n.protocol or "").lower() in ("http", "https") else "socks5",
             **({"auth": {"username": n.username}} if n.username else {}),
@@ -522,3 +531,9 @@ async def delete_proxy(node_id: int):
         ok = await delete_proxy_node(session, node_id)
     if not ok:
         raise HTTPException(status_code=404, detail="代理不存在")
+
+
+@router.post("/check-now")
+async def check_now():
+    checked = await check_all_once()
+    return {"ok": True, "checked": checked}

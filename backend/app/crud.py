@@ -116,6 +116,25 @@ async def save_proxy_nodes(session: AsyncSession, items: list[dict]) -> list[Pro
     return nodes
 
 
+async def set_proxy_health(
+    session: AsyncSession,
+    node_id: int,
+    *,
+    checked_at: datetime,
+    ok: bool,
+    latency_ms: int | None,
+    error: str | None,
+) -> bool:
+    node = await get_proxy_node(session, node_id)
+    if not node:
+        return False
+    setattr(node, "last_check_at", checked_at)
+    setattr(node, "last_ok", 1 if ok else 0)
+    setattr(node, "last_latency_ms", int(latency_ms) if latency_ms is not None else None)
+    setattr(node, "last_error", (error or "")[:2000] if error else None)
+    return True
+
+
 async def get_pc_ips(session: AsyncSession) -> list[PcIp]:
     r = await session.execute(select(PcIp).order_by(PcIp.id))
     return list(r.scalars().all())

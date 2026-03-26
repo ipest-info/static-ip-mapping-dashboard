@@ -27,6 +27,10 @@ class ProxyNode(Base):
     created_at = Column(DateTime, server_default=func.now())
     expires_at = Column(DateTime, nullable=True)
     status = Column(String(20), default="active")  # active | paused
+    last_check_at = Column(DateTime, nullable=True)
+    last_ok = Column(Integer, nullable=True)  # 1 ok, 0 fail
+    last_latency_ms = Column(Integer, nullable=True)
+    last_error = Column(String(2000), nullable=True)
 
 
 class PcIp(Base):
@@ -68,6 +72,22 @@ async def init_db():
             pass
         try:
             await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN status VARCHAR(20) DEFAULT 'active'"))
+        except Exception:
+            pass
+        try:
+            await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN last_check_at DATETIME"))
+        except Exception:
+            pass
+        try:
+            await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN last_ok INTEGER"))
+        except Exception:
+            pass
+        try:
+            await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN last_latency_ms INTEGER"))
+        except Exception:
+            pass
+        try:
+            await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN last_error VARCHAR(2000)"))
         except Exception:
             pass
 

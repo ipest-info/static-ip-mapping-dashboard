@@ -12,6 +12,10 @@ export interface ProxyNode {
   status: 'active' | 'paused'
   created_at: string | null
   expires_at: string | null
+  last_check_at?: string | null
+  last_ok?: boolean | null
+  last_latency_ms?: number | null
+  last_error?: string | null
   connector?: { type: string; auth?: { username?: string } }
 }
 
@@ -59,4 +63,8 @@ export function importProxies(file: File) {
 
 export function syncProxies() {
   return api.post<{ ok: boolean; count: number; message: string }>('/api/proxies/sync')
+}
+
+export function checkProxiesNow() {
+  return api.post<{ ok: boolean; checked: number }>('/api/proxies/check-now')
 }

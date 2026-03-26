@@ -4,6 +4,7 @@ import {
   listProxies,
   importProxies,
   syncProxies,
+  checkProxiesNow,
   createProxy,
   updateProxy,
   deleteProxy,
@@ -17,6 +18,7 @@ const nodes = ref<ProxyNode[]>([])
 const loading = ref(false)
 const importLoading = ref(false)
 const syncLoading = ref(false)
+const checkLoading = ref(false)
 
 const dialogVisible = ref(false)
 const dialogTitle = ref('新增代理')
@@ -199,6 +201,20 @@ async function handleSyncClick() {
   }
 }
 
+async function handleCheckClick() {
+  checkLoading.value = true
+  try {
+    const { data } = await checkProxiesNow()
+    ElMessage.success(`已检测 ${data.checked} 个代理`)
+    await loadProxies()
+  } catch (err: unknown) {
+    const e = err as { response?: { data?: { detail?: string } } }
+    ElMessage.error(e.response?.data?.detail || '检测失败')
+  } finally {
+    checkLoading.value = false
+  }
+}
+
 async function onSelectionChange(rows: ProxyNode[]) {
   selectedRows.value = rows
 }
@@ -236,6 +252,9 @@ onMounted(loadProxies)
             <el-button type="primary" :loading="syncLoading" @click="handleSyncClick">
               同步到 GOST
             </el-button>
+            <el-button :loading="checkLoading" @click="handleCheckClick">
+              立即检测
+            </el-button>
             <el-button :loading="importLoading" @click="handleImportClick">
               导入 Excel/CSV
             </el-button>
@@ -259,9 +278,33 @@ onMounted(loadProxies)
             <el-tag v-else type="info" size="small">暂停</el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="可用性" width="90">
+          <template #default="{ row }">
+            <el-tag v-if="row.last_ok === true" type="success" size="small">可用</el-tag>
+            <el-tag v-else-if="row.last_ok === false" type="danger" size="small">不可用</el-tag>
+            <span v-else style="color: var(--el-text-color-secondary)">—</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="addr" label="地址" min-width="160" />
         <el-table-column label="协议" width="90">
           <template #default="{ row }">{{ row.connector?.type || row.protocol || 'tcp' }}</template>
+        </el-table-column>
+        <el-table-column label="延迟" width="90">
+          <template #default="{ row }">
+            <span v-if="typeof row.last_latency_ms === 'number'">{{ row.last_latency_ms }} ms</span>
+            <span v-else style="color: var(--el-text-color-secondary)">—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="最近检测" width="160">
+          <template #default="{ row }">{{ formatDate(row.last_check_at || null) }}</template>
+        </el-table-column>
+        <el-table-column label="最近错误" min-width="200">
+          <template #default="{ row }">
+            <el-tooltip v-if="row.last_error" :content="row.last_error" placement="top" :show-after="300">
+              <span class="ellipsis">{{ row.last_error }}</span>
+            </el-tooltip>
+            <span v-else style="color: var(--el-text-color-secondary)">—</span>
+          </template>
         </el-table-column>
         <el-table-column label="认证" width="70">
           <template #default="{ row }">
@@ -359,5 +402,13 @@ onMounted(loadProxies)
   padding: 8px 12px;
   background: var(--el-fill-color-light);
   border-radius: 4px;
+}
+.ellipsis {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
 }
 </style>

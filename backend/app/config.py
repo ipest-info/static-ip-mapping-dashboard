@@ -2,7 +2,7 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    gost_api_url: str = "http://127.0.0.1:18081"
+    gost_api_url: str = "http://127.0.0.1:1081"
     gost_api_user: str = "user"
     gost_api_pass: str = "pass"
     # 同步后保存配置到文件的路径（相对后端进程 cwd 或绝对路径；Docker 下可挂载目录并设如 /app/config/gost.yml）
@@ -14,6 +14,13 @@ class Settings(BaseSettings):
     secret_key: str = "change-me-in-production"
     admin_user: str = "admin"
     admin_password: str = "admin123"
+
+    # 代理健康检查
+    proxy_health_enabled: bool = True
+    proxy_health_interval_seconds: int = 60
+    proxy_health_timeout_seconds: int = 5
+    proxy_health_concurrency: int = 20
+    proxy_health_probe_url: str = "https://api.ipify.org?format=json"
 
     class Config:
         env_file = ".env"

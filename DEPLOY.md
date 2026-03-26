@@ -2,7 +2,7 @@
 
 ## 架构概览
 
-- **GOST**：透明代理，默认端口 12345（TPROXY），API 18081；PC 覆盖时另监听 12346、12347…（每代理一端口）
+- **GOST**：透明代理，默认端口 12345（TPROXY），API 1081；PC 覆盖时另监听 12346、12347…（每代理一端口）
 - **gost-webui 后端**：Python FastAPI，端口 8000，SQLite 持久化，调用 GOST API
 - **gost-webui 前端**：Vue + Element Plus，Nginx 端口 80，代理 /api 到后端
 - **数据**：`./data` 挂载至后端容器，SQLite 数据库持久化
@@ -42,7 +42,7 @@ GOST 需在宿主机单独启动（非容器）：
 或分步执行：
 
 ```bash
-./scripts/start-gost.sh   # 后台启动 GOST（API 18081，透明代理 12345 及 12346+）
+./scripts/start-gost.sh   # 后台启动 GOST（API 1081，透明代理 12345 及 12346+）
 ./scripts/start-webui.sh # 或 docker compose up -d
 ```
 
@@ -87,7 +87,7 @@ sudo bash scripts/iptables-overrides-generated.sh
 
 | 变量 | 说明 | 默认值 |
 |------|------|--------|
-| GOST_API_URL | GOST API 地址 | http://127.0.0.1:18081 |
+| GOST_API_URL | GOST API 地址 | http://127.0.0.1:1081 |
 | GOST_API_USER | GOST API 用户 | user |
 | GOST_API_PASS | GOST API 密码 | pass |
 | ADMIN_USER | WebUI 登录用户名 | admin |
@@ -121,8 +121,8 @@ sudo bash scripts/iptables-clear.sh
 ## 5. 故障排查
 
 - **登录失败 / 无法连接服务器**：确认后端容器已启动；前端通过 Nginx 代理 /api 到后端。
-- **同步到 GOST 返回 502**：GOST 未启动或不可达。先执行 `./scripts/start-gost.sh` 或 `./start.sh`，用 `curl -u user:pass http://127.0.0.1:18081/api/config` 验证。
-- **GOST API 连接失败**：后端使用 `GOST_API_URL`（默认 `http://127.0.0.1:18081`）。`network_mode: host` 时本机 GOST 用 127.0.0.1；GOST 在别机时改为实际 IP。
+- **同步到 GOST 返回 502**：GOST 未启动或不可达。先执行 `./scripts/start-gost.sh` 或 `./start.sh`，用 `curl -u user:pass http://127.0.0.1:1081/api/config` 验证。
+- **GOST API 连接失败**：后端使用 `GOST_API_URL`（默认 `http://127.0.0.1:1081`）。`network_mode: host` 时本机 GOST 用 127.0.0.1；GOST 在别机时改为实际 IP。
 - **透明代理不生效**：确认已执行 iptables 脚本（`iptables-setup.sh` 或生成的 `iptables-overrides-generated.sh`），且办公室流量能路由到本机。
 - **PC 覆盖不生效**：确认已在 WebUI 点击「应用 iptables 覆盖」且脚本已在宿主机执行（或开启自动执行）；若未开自动执行，需手动 `sudo bash scripts/iptables-overrides-generated.sh`。
 - **导入失败**：检查 Excel 是否包含「地址」「端口」列。

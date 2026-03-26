@@ -179,7 +179,7 @@ chains:
       dialer:
         type: tcp
 api:
-  addr: :18081
+  addr: :1081
   pathPrefix: /api
   auth:
     username: user

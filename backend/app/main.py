@@ -1,4 +1,5 @@
 import logging
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -7,8 +8,9 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
-from app.api import auth, proxies, gost, mappings
+from app.api import auth, proxies, gost, mappings, net
 from app.database import init_db
+from app.proxy_health import run_periodic
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +54,16 @@ class LogResponseMiddleware(BaseHTTPMiddleware):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(run_periodic(stop_event))
+    app.state.proxy_health_stop_event = stop_event
+    app.state.proxy_health_task = task
     yield
+    stop_event.set()
+    try:
+        await asyncio.wait_for(task, timeout=5)
+    except Exception:
+        task.cancel()
 
 
 app = FastAPI(title="GOST WebUI", description="静态代理IP池管理", lifespan=lifespan)
@@ -70,6 +81,7 @@ app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(proxies.router, prefix="/api/proxies", tags=["proxies"])
 app.include_router(mappings.router, prefix="/api/mappings", tags=["mappings"])
 app.include_router(gost.router, prefix="/api/gost", tags=["gost"])
+app.include_router(net.router, prefix="/api/net", tags=["net"])
 
 
 @app.get("/api/health")

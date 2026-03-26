@@ -3,17 +3,25 @@ import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { listProxies } from '@/api/proxies'
 import { getPcList } from '@/api/mappings'
+import { getMyIp } from '@/api/net'
 
 const router = useRouter()
 const proxyCount = ref(0)
 const pcCount = ref(0)
 const loading = ref(true)
+const myIp = ref<string>('-')
 
 onMounted(async () => {
   try {
     const [p1, p2] = await Promise.all([listProxies(), getPcList()])
     proxyCount.value = p1.data.count
     pcCount.value = p2.data.items.length
+    try {
+      const { data } = await getMyIp()
+      myIp.value = data.ip || '-'
+    } catch {
+      myIp.value = '-'
+    }
   } finally {
     loading.value = false
   }
@@ -33,6 +41,12 @@ onMounted(async () => {
         <el-card shadow="hover" class="stat-card" @click="router.push('/mappings')">
           <div class="stat-value">{{ loading ? '-' : pcCount }}</div>
           <div class="stat-label">PC 映射</div>
+        </el-card>
+      </el-col>
+      <el-col :span="8">
+        <el-card shadow="never" class="stat-card">
+          <div class="stat-value">{{ loading ? '-' : myIp }}</div>
+          <div class="stat-label">本机内网 IP</div>
         </el-card>
       </el-col>
     </el-row>
