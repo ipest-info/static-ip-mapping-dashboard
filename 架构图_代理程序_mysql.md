@@ -1,4 +1,4 @@
-# 代理程序 WebUI 架构图（MySQL 版）
+# Static IP Proxy Mapping Dashboard (MySQL)
 
 ## 1. 整体架构
 
@@ -12,7 +12,7 @@ flowchart TB
     subgraph docker [Docker]
       Frontend[Nginx + Vue 前端<br/>端口 80]
     end
-    Backend[Backend FastAPI<br/>Conda gost-webui<br/>端口 8000]
+    Backend[Backend FastAPI<br/>端口 8000]
     iptables[iptables<br/>mangle TPROXY]
     ProxyProgram[代理程序<br/>透明代理 12345<br/>PC 覆盖 12346+<br/>API 1081]
     MySQL[(MySQL)]
@@ -49,15 +49,15 @@ flowchart TB
 
 ---
 
-## 部署拓扑：办公室 → 阿里云国内 → CEN → 新加坡 ECS → 代理分流
+## 部署拓扑：办公室 → 云厂商国内 → CEN → 新加坡 ECS → 代理分流
 
 ```mermaid
 flowchart LR
   subgraph office [办公室]
-    PCs["约 400 台 PC"]
+    PCs["数千台办公PC"]
   end
 
-  subgraph aliyun_cn [阿里云国内 Region]
+  subgraph aliyun_cn [云厂商国内 Region]
     ExpressConnect[高速通道<br/>Express Connect]
   end
 
@@ -65,7 +65,7 @@ flowchart LR
     CEN[CEN<br/>Cloud Enterprise Network]
   end
 
-  subgraph aliyun_sg [阿里云新加坡 Region]
+  subgraph aliyun_sg [云厂商新加坡 Region]
     subgraph ecs [ECS 实例]
       WebUI[WebUI 前端/后端]
       ProxySplit[代理分流服务]
@@ -80,7 +80,8 @@ flowchart LR
 
   Internet[互联网 / 目标业务]
 
-  PCs -->|"内网流量"| ExpressConnect
+  PCs -->|"内网流量-
+部分路由到跨境专线"| ExpressConnect
   ExpressConnect --> CEN
   CEN -->|"跨 Region 流量"| ProxySplit
   ProxySplit -->|"按源 IP 分流"| Proxy1
@@ -91,7 +92,11 @@ flowchart LR
   ProxyN --> Internet
 ```
 
-**说明**：办公室约 400 台 PC 经**高速通道**接入阿里云国内 Region，再经 **CEN** 连通至新加坡 Region。新加坡一台 **ECS** 部署本产品（WebUI + 代理程序 + iptables），将流量按策略**分流到不同代理 IP**，由代理访问互联网或目标业务。
+**说明**：
+
+1. 办公室PC完成跨境的方法可以根据自身条件选择，本例中采用的是办公室与云厂商之间打通高速通道，通过云厂商完成跨境上网的流程
+2. 办公室上网过程中，哪些目标网址需要走跨境专线，哪些不走，建议在办公室的路由层面确定，避免绕路；
+3. 无论哪种方式解决跨境，都需要将流量路由到代理分流服务器上（可以是一个云服务器），这台服务器将流量按策略分流到不同的代理IP，再由代理IP访问互联网或目标业务
 
 ---
 
@@ -137,37 +142,13 @@ flowchart LR
   Node2 --> Internet
 ```
 
----
+**说明：**
+
+1. 根据办公室PC内网IP的Hash值，转发到某个固定的代理节点进行代理上网；
+2. 在WebUI管理后台配置办公室PC的内网IP和某个固定的代理节点之间的绑定关系，保证这个PC从指定的代理节点上网；
 
 ## 4. 管理面：WebUI 与后端
 
-```mermaid
-flowchart TB
-  Admin[管理员]
-  Browser[浏览器]
-  Frontend[前端 Docker :80]
-  Backend[后端 :8000]
-  Proxy_API[代理程序 API :1081]
-  DB[(MySQL)]
-  Proxy_Config[代理程序配置<br/>chains / hops / services]
-
-  Admin --> Browser
-  Browser -->|"访问 /"| Frontend
-  Browser -->|"API /api/*"| Frontend
-  Frontend -->|"代理请求"| Backend
-  Backend --> DB
-  Backend -->|"GET/POST 配置"| Proxy_API
-  Proxy_API --> Proxy_Config
-```
-
 ---
 
-## 5. 组件与端口一览
-
-| 组件       | 运行方式           | 端口                                           | 说明                                |
-| ---------- | ------------------ | ---------------------------------------------- | ----------------------------------- |
-| 前端       | Docker             | 80                                             | Nginx + Vue，代理 /api 到后端       |
-| 后端       | Conda (gost-webui) | 8000                                           | FastAPI，MySQL，调用 代理程序 API   |
-| 代理程序   | 宿主机进程         | 12345（默认）、12346+（PC 覆盖）、1081（API） | 透明代理 + 配置 API                 |
-| iptables   | 宿主机             | -                                              | mangle 表 TPROXY 到 12345/12346+    |
-
+![1774968669054](image/架构图_代理程序_mysql/1774968669054.png)
