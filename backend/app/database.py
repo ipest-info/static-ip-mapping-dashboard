@@ -1,14 +1,17 @@
-"""SQLite 数据库"""
-import os
+"""MySQL 数据库（SQLAlchemy asyncio + asyncmy）"""
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, text
 from sqlalchemy.sql import func
 
-DB_PATH = os.getenv("DATABASE_PATH", "./data/gost_webui.db")
-os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
-DATABASE_URL = f"sqlite+aiosqlite:///{os.path.abspath(DB_PATH)}"
+from app.config import settings
+
+engine = create_async_engine(
+    settings.database_url,
+    echo=False,
+    pool_pre_ping=True,
+)
 
 
 class Base(DeclarativeBase):
@@ -56,42 +59,39 @@ class AdminUser(Base):
     password = Column(String(255), nullable=False)
 
 
-engine = create_async_engine(DATABASE_URL, echo=False)
 async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 
 async def init_db():
-    from app.config import settings
-
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-        # 兼容旧库：若无 expires_at 则添加
-        try:
-            await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN expires_at DATETIME"))
-        except Exception:
-            pass
-        try:
-            await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN status VARCHAR(20) DEFAULT 'active'"))
-        except Exception:
-            pass
-        try:
-            await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN last_check_at DATETIME"))
-        except Exception:
-            pass
-        try:
-            await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN last_ok INTEGER"))
-        except Exception:
-            pass
-        try:
-            await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN last_latency_ms INTEGER"))
-        except Exception:
-            pass
-        try:
-            await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN last_error VARCHAR(2000)"))
-        except Exception:
-            pass
+        # 仅旧版 SQLite：补列迁移；MySQL 新库由 create_all 一次建好
+        if settings.database_url.startswith("sqlite"):
+            try:
+                await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN expires_at DATETIME"))
+            except Exception:
+                pass
+            try:
+                await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN status VARCHAR(20) DEFAULT 'active'"))
+            except Exception:
+                pass
+            try:
+                await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN last_check_at DATETIME"))
+            except Exception:
+                pass
+            try:
+                await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN last_ok INTEGER"))
+            except Exception:
+                pass
+            try:
+                await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN last_latency_ms INTEGER"))
+            except Exception:
+                pass
+            try:
+                await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN last_error VARCHAR(2000)"))
+            except Exception:
+                pass
 
-    # 若不存在管理员则从环境变量初始化
     async with async_session() as session:
         r = await session.execute(select(AdminUser).limit(1))
         if r.scalar_one_or_none() is None:

@@ -7,7 +7,7 @@ passlib[bcrypt]==1.7.4
 openpyxl==3.1.2
 pydantic-settings==2.1.0
 sqlalchemy[asyncio]==2.0.25
-aiosqlite==0.19.0
+asyncmy>=0.2.9
 greenlet>=3.0
 httpx>=0.26.0
 pyyaml>=6.0

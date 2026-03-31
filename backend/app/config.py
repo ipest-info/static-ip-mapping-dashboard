@@ -2,6 +2,9 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
+    # mysql+asyncmy://user:pass@127.0.0.1:3306/dbname?charset=utf8mb4
+    database_url: str = "mysql+asyncmy://gost:gostdev@127.0.0.1:3306/gost_webui?charset=utf8mb4"
+
     gost_api_url: str = "http://127.0.0.1:1081"
     gost_api_user: str = "user"
     gost_api_pass: str = "pass"

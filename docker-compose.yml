@@ -1,28 +1,104 @@
 # GOST 由 scripts/start-gost.sh 在宿主机启动，不在此编排
+
 services:
+
+  mysql:
+
+    image: mysql:8
+
+    container_name: gost-webui-mysql
+
+    environment:
+
+      MYSQL_DATABASE: gost_webui
+
+      MYSQL_USER: gost
+
+      MYSQL_PASSWORD: gostdev
+
+      MYSQL_ROOT_PASSWORD: rootdev_change_me
+
+    volumes:
+
+      - mysql_data:/var/lib/mysql
+
+    ports:
+
+      - "3306:3306"
+
+    healthcheck:
+
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootdev_change_me"]
+
+      interval: 5s
+
+      timeout: 5s
+
+      retries: 10
+
+      start_period: 30s
+
+    restart: unless-stopped
+
+
+
   # backend:
+
   #   build:
+
   #     context: ./backend
+
   #     dockerfile: Dockerfile
+
   #   container_name: gost-webui-backend
+
   #   network_mode: host
-  #   volumes:
-  #     - ./data:/app/data
+
+  #   depends_on:
+
+  #     mysql:
+
+  #       condition: service_healthy
+
   #   environment:
+
   #     # network_mode: host 时 127.0.0.1 即宿主机，GOST 在宿主机监听 1081
+
   #     - GOST_API_URL=http://127.0.0.1:1081
+
   #     - GOST_API_USER=user
+
   #     - GOST_API_PASS=pass
+
   #     - SECRET_KEY=change-me-in-production
+
   #     - ADMIN_USER=admin
+
   #     - ADMIN_PASSWORD=admin123
-  #     - DATABASE_PATH=/app/data/gost_webui.db
+
+  #     - DATABASE_URL=mysql+asyncmy://gost:gostdev@127.0.0.1:3306/gost_webui?charset=utf8mb4
+
   #   restart: unless-stopped
 
+
+
   frontend:
+
     build:
+
       context: ./frontend
+
       dockerfile: Dockerfile
+
     container_name: gost-webui-frontend
+
     network_mode: host
+
     restart: unless-stopped
+
+
+
+volumes:
+
+  mysql_data:
+
