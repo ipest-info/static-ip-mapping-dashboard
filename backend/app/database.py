@@ -2,7 +2,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, text
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey
 from sqlalchemy.sql import func
 
 from app.config import settings
@@ -94,10 +94,17 @@ async def init_db():
 
     async with async_session() as session:
         r = await session.execute(select(AdminUser).limit(1))
-        if r.scalar_one_or_none() is None:
+        admin = r.scalar_one_or_none()
+        if admin is None:
+            # 新建默认管理员（密码 hash）
             admin = AdminUser(
                 username=settings.admin_user,
-                password=settings.admin_password,
+                password=hash_password(settings.admin_password),
             )
             session.add(admin)
             await session.commit()
+        else:
+            # 兼容迁移：若已有用户密码为明文（不以 $2b$ 开头），自动 hash 更新
+            if not admin.password.startswith("$2b$"):
+                admin.password = hash_password(admin.password)
+                await session.commit()

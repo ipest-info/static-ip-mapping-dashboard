@@ -23,6 +23,18 @@ class CheckResult:
     error: str | None
 
 
+@dataclass(frozen=True)
+class HealthProbeTarget:
+    """探活용只读快照：勿在并发探测中共用 ORM Session / 实体。"""
+
+    id: int
+    host: str
+    port: int
+    protocol: str
+    username: str
+    password: str
+
+
 def _now() -> datetime:
     return datetime.now()
 
@@ -32,14 +44,14 @@ def _is_expired(node: ProxyNode, now: datetime) -> bool:
     return exp is not None and exp <= now
 
 
-def _proxy_url(node: ProxyNode) -> str:
-    proto = (getattr(node, "protocol", None) or "http").lower()
-    user = (getattr(node, "username", None) or "").strip()
-    pw = (getattr(node, "password", None) or "").strip()
+def _proxy_url(target: HealthProbeTarget) -> str:
+    proto = (target.protocol or "http").lower().strip()
+    user = (target.username or "").strip()
+    pw = (target.password or "").strip()
     auth = ""
     if user or pw:
         auth = f"{user}:{pw}@"
-    return f"{proto}://{auth}{node.host}:{node.port}"
+    return f"{proto}://{auth}{target.host}:{target.port}"
 
 
 async def _tcp_connect_check(host: str, port: int, timeout_s: float) -> CheckResult:
@@ -53,16 +65,16 @@ async def _tcp_connect_check(host: str, port: int, timeout_s: float) -> CheckRes
         return CheckResult(ok=False, latency_ms=latency, error=str(e)[:1000])
 
 
-async def check_one(node: ProxyNode) -> CheckResult:
+async def check_one(target: HealthProbeTarget) -> CheckResult:
     timeout_s = max(1, int(settings.proxy_health_timeout_seconds))
     probe_url = settings.proxy_health_probe_url
-    proto = (getattr(node, "protocol", None) or "http").lower()
+    proto = (target.protocol or "http").lower()
 
     # SOCKS 需要额外依赖；为避免线上直接炸任务，这里对 socks5 做 TCP 探测兜底
     if proto.startswith("socks"):
-        return await _tcp_connect_check(node.host, int(node.port), timeout_s)
+        return await _tcp_connect_check(target.host, int(target.port), timeout_s)
 
-    proxy = _proxy_url(node)
+    proxy = _proxy_url(target)
     start = time.perf_counter()
     try:
         async with httpx.AsyncClient(
@@ -84,35 +96,48 @@ async def check_all_once() -> int:
     async with async_session() as session:
         nodes = await get_proxy_nodes(session)
 
-        targets = []
+        targets: list[HealthProbeTarget] = []
         for n in nodes:
             status = (getattr(n, "status", None) or "active").lower()
             if status != "active":
                 continue
             if _is_expired(n, now):
                 continue
-            targets.append(n)
+            targets.append(
+                HealthProbeTarget(
+                    id=n.id,
+                    host=n.host,
+                    port=int(n.port),
+                    protocol=n.protocol or "http",
+                    username=n.username or "",
+                    password=n.password or "",
+                )
+            )
 
-        if not targets:
-            return 0
+    if not targets:
+        return 0
 
-        sem = asyncio.Semaphore(max(1, int(settings.proxy_health_concurrency)))
+    sem = asyncio.Semaphore(max(1, int(settings.proxy_health_concurrency)))
 
-        async def _run(n: ProxyNode):
-            async with sem:
-                res = await check_one(n)
+    async def _probe(t: HealthProbeTarget) -> tuple[int, CheckResult]:
+        async with sem:
+            res = await check_one(t)
+            return t.id, res
+
+    results: list[tuple[int, CheckResult]] = await asyncio.gather(*[_probe(t) for t in targets])
+
+    async with async_session() as session:
+        for node_id, res in results:
             await set_proxy_health(
                 session=session,
-                node_id=n.id,
+                node_id=node_id,
                 checked_at=now,
                 ok=res.ok,
                 latency_ms=res.latency_ms,
                 error=res.error,
             )
-
-        await asyncio.gather(*[_run(n) for n in targets])
         await session.commit()
-        return len(targets)
+    return len(targets)
 
 
 async def run_periodic(stop_event: asyncio.Event) -> None:

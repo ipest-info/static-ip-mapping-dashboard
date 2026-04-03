@@ -3,9 +3,9 @@
 ## 架构概览
 
 - **GOST**：透明代理，默认端口 12345（TPROXY），API 1081；PC 覆盖时另监听 12346、12347…（每代理一端口）
-- **gost-webui 后端**：Python FastAPI，端口 8000，SQLite 持久化，调用 GOST API
+- **gost-webui 后端**：Python FastAPI，端口 8000，MySQL 持久化，调用 GOST API
 - **gost-webui 前端**：Vue + Element Plus，Nginx 端口 80，代理 /api 到后端
-- **数据**：`./data` 挂载至后端容器，SQLite 数据库持久化
+- **数据**：MySQL（可用 `docker compose --profile mysql up -d mysql` 启动示例库）；连接串见环境变量 `DATABASE_URL` 或 `MYSQL_*`
 
 设计细节见 [设计文档.md](设计文档.md)。
 

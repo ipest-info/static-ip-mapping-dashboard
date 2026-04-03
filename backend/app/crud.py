@@ -2,15 +2,62 @@
 import ipaddress
 from datetime import datetime
 from typing import Optional
-from sqlalchemy import select, func
+from sqlalchemy import select, func, String
 from sqlalchemy.ext.asyncio import AsyncSession
+from passlib.context import CryptContext
 
 from app.database import AdminUser, ProxyNode, PcIp, MappingOverride
 
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
-async def get_proxy_nodes(session: AsyncSession) -> list[ProxyNode]:
-    r = await session.execute(select(ProxyNode).order_by(ProxyNode.sort_order, ProxyNode.id))
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    return pwd_context.verify(plain_password, hashed_password)
+
+
+def hash_password(password: str) -> str:
+    return pwd_context.hash(password)
+
+
+async def get_proxy_nodes(
+    session: AsyncSession,
+    *,
+    search: str = "",
+    status: str = "",
+    offset: int = 0,
+    limit: int = 0,
+) -> list[ProxyNode]:
+    stmt = select(ProxyNode)
+    if search:
+        pattern = f"%{search}%"
+        stmt = stmt.where(
+            (ProxyNode.host.ilike(pattern)) | (ProxyNode.port.cast(String).ilike(pattern))
+        )
+    if status and status in ("active", "paused"):
+        stmt = stmt.where(ProxyNode.status == status)
+    stmt = stmt.order_by(ProxyNode.sort_order, ProxyNode.id)
+    if limit > 0:
+        stmt = stmt.offset(offset).limit(limit)
+    r = await session.execute(stmt)
     return list(r.scalars().all())
+
+
+async def count_proxy_nodes(
+    session: AsyncSession,
+    *,
+    search: str = "",
+    status: str = "",
+) -> int:
+    stmt = select(func.count(ProxyNode.id))
+    if search:
+        pattern = f"%{search}%"
+        stmt = stmt.where(
+            (ProxyNode.host.ilike(pattern)) | (ProxyNode.port.cast(String).ilike(pattern))
+        )
+    if status and status in ("active", "paused"):
+        stmt = stmt.where(ProxyNode.status == status)
+    r = await session.execute(stmt)
+    return r.scalar() or 0
 
 
 async def get_proxy_node(session: AsyncSession, node_id: int) -> Optional[ProxyNode]:
@@ -81,6 +128,19 @@ async def batch_update_proxy_status(session: AsyncSession, node_ids: list[int], 
         node = await get_proxy_node(session, nid)
         if node:
             node.status = status
+            count += 1
+    await session.commit()
+    return count
+
+
+async def batch_delete_proxy_nodes(session: AsyncSession, node_ids: list[int]) -> int:
+    if not node_ids:
+        return 0
+    count = 0
+    for nid in node_ids:
+        node = await get_proxy_node(session, nid)
+        if node:
+            await session.delete(node)
             count += 1
     await session.commit()
     return count
@@ -169,6 +229,22 @@ async def delete_pc_ip(session: AsyncSession, pc_id: int) -> bool:
     return True
 
 
+async def batch_delete_pc_ips(session: AsyncSession, pc_ids: list[int]) -> int:
+    if not pc_ids:
+        return 0
+    count = 0
+    for pid in pc_ids:
+        r = await session.execute(select(PcIp).where(PcIp.id == pid))
+        pc = r.scalar_one_or_none()
+        if pc:
+            # 先删除关联的覆盖记录
+            await session.execute(MappingOverride.__table__.delete().where(MappingOverride.pc_ip_id == pid))
+            await session.delete(pc)
+            count += 1
+    await session.commit()
+    return count
+
+
 async def batch_add_pc_ips(session: AsyncSession, items: list[dict]) -> int:
     count = 0
     for item in items:
@@ -201,7 +277,7 @@ async def update_admin_password(session: AsyncSession, username: str, new_passwo
     admin = await get_admin_by_username(session, username)
     if not admin:
         return False
-    admin.password = new_password
+    admin.password = hash_password(new_password)
     await session.commit()
     return True
 

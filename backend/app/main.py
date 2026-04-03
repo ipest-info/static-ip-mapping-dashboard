@@ -9,6 +9,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from app.api import auth, proxies, gost, mappings, net
+from app.config import settings
 from app.database import init_db
 from app.proxy_health import run_periodic
 
@@ -54,6 +55,8 @@ class LogResponseMiddleware(BaseHTTPMiddleware):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
+    if settings.secret_key == "change-me-in-production":
+        logger.warning("⚠️  SECRET_KEY 仍为默认值，生产环境请务必修改！设置环境变量 SECRET_KEY 为随机字符串。")
     stop_event = asyncio.Event()
     task = asyncio.create_task(run_periodic(stop_event))
     app.state.proxy_health_stop_event = stop_event

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import {
   getMappingList,
   addPc,
   batchAddPc,
   removePc,
+  batchRemovePc,
   setOverride,
   applyIptablesOverrides,
   type MappingItem,
@@ -21,6 +22,51 @@ const newRemark = ref('')
 const batchText = ref('')
 const addLoading = ref(false)
 const applyLoading = ref(false)
+const searchQuery = ref('')
+const selectedRows = ref<MappingItem[]>([])
+const batchDeleteLoading = ref(false)
+
+const filteredMappings = computed(() => {
+  if (!searchQuery.value.trim()) return mappings.value
+  const q = searchQuery.value.trim().toLowerCase()
+  return mappings.value.filter(
+    (m) =>
+      m.pc_ip.toLowerCase().includes(q) ||
+      (m.remark || '').toLowerCase().includes(q),
+  )
+})
+
+function onSelectionChange(rows: MappingItem[]) {
+  selectedRows.value = rows
+}
+
+async function handleBatchDelete() {
+  const rows = selectedRows.value
+  if (!rows.length) {
+    ElMessage.warning('请先勾选要删除的 PC')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确定批量删除选中的 ${rows.length} 个 PC？关联的映射覆盖也会被删除。`,
+      '批量删除确认',
+      { type: 'warning' },
+    )
+  } catch {
+    return
+  }
+  batchDeleteLoading.value = true
+  try {
+    const { data } = await batchRemovePc(rows.map((r) => r.pc_ip_id))
+    ElMessage.success(data.message || `已删除 ${data.deleted} 个`)
+    await load()
+  } catch (err: unknown) {
+    const e = err as { response?: { data?: { detail?: string } } }
+    ElMessage.error(e.response?.data?.detail || '批量删除失败')
+  } finally {
+    batchDeleteLoading.value = false
+  }
+}
 
 async function load() {
   loading.value = true
@@ -134,6 +180,12 @@ onMounted(load)
         <div class="card-header">
           <span class="title">PC IP ↔ 代理映射</span>
           <div class="actions">
+            <el-input
+              v-model="searchQuery"
+              placeholder="搜索 IP / 备注"
+              clearable
+              style="width: 200px"
+            />
             <el-button :loading="applyLoading" @click="handleApplyIptablesOverrides">
               应用 iptables 覆盖
             </el-button>
@@ -147,7 +199,12 @@ onMounted(load)
       <el-alert type="info" :closable="false" show-icon style="margin-bottom: 16px">
         Hash 策略按源 IP 自动分配代理。可手动指定某 PC 固定使用某代理；指定后点击「应用 iptables 覆盖」生成并可选执行脚本，宿主机流量才会按覆盖生效。
       </el-alert>
-      <el-table :data="mappings" v-loading="loading" stripe>
+      <div v-if="selectedRows.length > 0" class="batch-bar">
+        <span>已选 {{ selectedRows.length }} 项</span>
+        <el-button size="small" type="danger" :loading="batchDeleteLoading" @click="handleBatchDelete">批量删除</el-button>
+      </div>
+      <el-table :data="filteredMappings" v-loading="loading" stripe @selection-change="onSelectionChange">
+        <el-table-column type="selection" width="48" />
         <el-table-column prop="pc_ip" label="PC IP / 网段" min-width="140">
           <template #default="{ row }">
             <span>{{ row.pc_ip }}</span>
@@ -186,7 +243,7 @@ onMounted(load)
           </template>
         </el-table-column>
       </el-table>
-      <el-empty v-if="mappings.length === 0 && !loading" description="暂无 PC 列表，请添加" />
+      <el-empty v-if="filteredMappings.length === 0 && !loading" description="暂无 PC 列表，请添加" />
     </el-card>
 
     <el-dialog v-model="addDialogVisible" title="添加 PC" width="400px" destroy-on-close>
@@ -235,5 +292,14 @@ onMounted(load)
 .actions {
   display: flex;
   gap: 8px;
+}
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: var(--el-fill-color-light);
+  border-radius: 4px;
 }
 </style>

@@ -9,5 +9,4 @@ pydantic-settings==2.1.0
 sqlalchemy[asyncio]==2.0.25
 asyncmy>=0.2.9
 greenlet>=3.0
-httpx>=0.26.0
 pyyaml>=6.0

@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from app.config import settings
 from app.database import async_session
-from app.crud import get_admin_by_username, update_admin_password as crud_update_admin_password
+from app.crud import get_admin_by_username, update_admin_password as crud_update_admin_password, verify_password
 
 router = APIRouter()
 security = HTTPBearer(auto_error=False)
@@ -57,7 +57,7 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
 async def login(req: LoginRequest):
     async with async_session() as session:
         admin = await get_admin_by_username(session, req.username)
-        if not admin or admin.password != req.password:
+        if not admin or not verify_password(req.password, admin.password):
             raise HTTPException(status_code=401, detail="用户名或密码错误")
     token = create_access_token(data={"sub": req.username})
     return LoginResponse(access_token=token)
@@ -79,7 +79,7 @@ async def change_password(
         admin = await get_admin_by_username(session, username)
         if not admin:
             raise HTTPException(status_code=403, detail="无权操作")
-        if admin.password != req.old_password:
+        if not verify_password(req.old_password, admin.password):
             raise HTTPException(status_code=400, detail="原密码错误")
         await crud_update_admin_password(session, username, req.new_password)
     return {"message": "密码已修改"}

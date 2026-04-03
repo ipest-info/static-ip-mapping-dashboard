@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from app.api.auth import get_current_user
 from app.config import settings
-from app.crud import get_proxy_nodes, get_pc_ips, add_pc_ip, delete_pc_ip, batch_add_pc_ips, get_overrides, set_override
+from app.crud import get_proxy_nodes, get_pc_ips, add_pc_ip, delete_pc_ip, batch_add_pc_ips, batch_delete_pc_ips, get_overrides, set_override
 from app.database import async_session, PcIp, ProxyNode
 from app.mapping import get_proxy_index_for_ip, expand_ip_range
 
@@ -116,6 +116,19 @@ async def remove_pc(pc_id: int):
     if not ok:
         raise HTTPException(status_code=404, detail="不存在")
     return {"ok": True}
+
+
+class PcBatchDeleteRequest(BaseModel):
+    ids: list[int]
+
+
+@router.post("/pc/batch-delete")
+async def batch_remove_pc(req: PcBatchDeleteRequest):
+    if not req.ids:
+        return {"ok": True, "deleted": 0, "message": "未选择任何 PC"}
+    async with async_session() as session:
+        deleted = await batch_delete_pc_ips(session, req.ids)
+    return {"ok": True, "deleted": deleted, "message": f"已删除 {deleted} 个 PC"}
 
 
 @router.put("/override/{pc_id}")

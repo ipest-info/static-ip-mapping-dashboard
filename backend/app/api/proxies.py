@@ -17,7 +17,7 @@ from datetime import datetime
 
 import httpx
 import yaml
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, Query
 from pydantic import BaseModel
 from openpyxl import load_workbook
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,6 +35,8 @@ from app.crud import (
     update_proxy_node,
     delete_proxy_node,
     batch_update_proxy_status,
+    batch_delete_proxy_nodes,
+    count_proxy_nodes,
 )
 from app.database import ProxyNode
 
@@ -460,11 +462,18 @@ class BatchStatusBody(BaseModel):
 
 
 @router.get("/list")
-async def list_proxies():
+async def list_proxies(
+    search: str = Query("", description="搜索地址/端口"),
+    status: str = Query("", description="状态筛选: active/paused"),
+    page: int = Query(1, ge=1, description="页码"),
+    page_size: int = Query(50, ge=1, le=200, description="每页数量"),
+):
+    offset = (page - 1) * page_size
     async with async_session() as session:
-        nodes = await get_proxy_nodes(session)
+        nodes = await get_proxy_nodes(session, search=search, status=status, offset=offset, limit=page_size)
+        total = await count_proxy_nodes(session, search=search, status=status)
     result = [_node_to_item(n) for n in nodes]
-    return {"nodes": result, "count": len(result)}
+    return {"nodes": result, "count": len(result), "total": total}
 
 
 @router.post("/batch-status")
@@ -494,6 +503,38 @@ async def batch_update_status(body: BatchStatusBody):
             "message": f"已更新 {updated} 个代理状态，但同步到 GOST 失败: {_format_gost_error(e)}",
         }
     return {"ok": True, "updated": updated, "sync_ok": True, "message": f"已更新 {updated} 个代理状态并已同步到 GOST"}
+
+
+class BatchDeleteBody(BaseModel):
+    ids: list[int]
+
+
+@router.post("/batch-delete")
+async def batch_delete(body: BatchDeleteBody):
+    if not body.ids:
+        return {"ok": True, "deleted": 0, "message": "未选择任何代理"}
+    async with async_session() as session:
+        deleted = await batch_delete_proxy_nodes(session, body.ids)
+    # 删除后自动同步到 GOST
+    async with async_session() as session:
+        nodes = await get_proxy_nodes(session)
+    nodes = _filter_syncable(nodes)
+    items = [
+        ProxyItem(host=n.host, port=n.port, protocol=n.protocol or "http", username=n.username or "", password=n.password or "")
+        for n in nodes
+    ]
+    gost_nodes = [_to_gost_node(item, i) for i, item in enumerate(items)]
+    try:
+        await _sync_to_gost(gost_nodes)
+    except httpx.HTTPError as e:
+        logger.exception("批量删除后同步 GOST 失败: %s", _format_gost_error(e))
+        return {
+            "ok": True,
+            "deleted": deleted,
+            "sync_ok": False,
+            "message": f"已删除 {deleted} 个代理，但同步到 GOST 失败: {_format_gost_error(e)}",
+        }
+    return {"ok": True, "deleted": deleted, "sync_ok": True, "message": f"已删除 {deleted} 个代理并已同步到 GOST"}
 
 
 @router.get("/{node_id}")

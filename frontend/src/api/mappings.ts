@@ -28,11 +28,18 @@ export function addPc(ip_or_range: string, remark?: string) {
 }
 
 export function batchAddPc(items: { ip_or_range: string; remark?: string }[]) {
-  return api.post<{ count: number }>('/api/mappings/pc/batch', { items })
+  return api.post<{ count: number; message?: string }>('/api/mappings/pc/batch', { items })
 }
 
 export function removePc(pcId: number) {
   return api.delete(`/api/mappings/pc/${pcId}`)
+}
+
+export function batchRemovePc(ids: number[]) {
+  return api.post<{ ok: boolean; deleted: number; message: string }>(
+    '/api/mappings/pc/batch-delete',
+    { ids },
+  )
 }
 
 export function setOverride(pcId: number, proxyNodeId: number | null) {

@@ -5,7 +5,7 @@
 ## 技术栈
 
 - **GOST**：透明代理，Hash 策略按源 IP 固定分配代理
-- **后端**：Python FastAPI + SQLite
+- **后端**：Python FastAPI + MySQL（asyncmy）
 - **前端**：Vue 3 + Element Plus
 - **部署**：Docker Compose
 
@@ -33,4 +33,4 @@
 
 ## 部署说明
 
-详见 [DEPLOY.md](DEPLOY.md)。数据目录 `./data` 挂载至后端，SQLite 持久化。
+详见 [DEPLOY.md](DEPLOY.md)。持久化使用 MySQL（环境变量 `MYSQL_*` 或 `DATABASE_URL`）；可选 `docker compose --profile mysql up -d mysql` 拉起示例库。

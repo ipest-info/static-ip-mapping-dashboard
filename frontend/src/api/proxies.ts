@@ -36,8 +36,22 @@ export function batchUpdateStatus(ids: number[], status: 'active' | 'paused') {
   )
 }
 
-export function listProxies() {
-  return api.get<{ nodes: ProxyNode[]; count: number }>('/api/proxies/list')
+export function batchDeleteProxies(ids: number[]) {
+  return api.post<{ ok: boolean; deleted: number; sync_ok?: boolean; message: string }>(
+    '/api/proxies/batch-delete',
+    { ids },
+  )
+}
+
+export function listProxies(params?: { search?: string; status?: string; page?: number; pageSize?: number }) {
+  return api.get<{ nodes: ProxyNode[]; count: number; total: number }>('/api/proxies/list', {
+    params: {
+      search: params?.search || '',
+      status: params?.status || '',
+      page: params?.page || 1,
+      page_size: params?.pageSize || 50,
+    },
+  })
 }
 
 export function getProxy(id: number) {

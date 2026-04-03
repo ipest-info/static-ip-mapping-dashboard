@@ -9,6 +9,7 @@ import {
   updateProxy,
   deleteProxy,
   batchUpdateStatus,
+  batchDeleteProxies,
   type ProxyNode,
   type ProxyCreate,
 } from '@/api/proxies'
@@ -37,6 +38,12 @@ const form = ref<ProxyCreate & { id?: number }>({
 const selectedRows = ref<ProxyNode[]>([])
 const batchLoading = ref(false)
 
+const searchQuery = ref('')
+const statusFilter = ref('')
+const currentPage = ref(1)
+const pageSize = ref(50)
+const total = ref(0)
+
 const protocolOptions = [
   { label: 'HTTP', value: 'http' },
   { label: 'HTTPS', value: 'https' },
@@ -60,11 +67,18 @@ function formatDate(s: string | null) {
 async function loadProxies() {
   loading.value = true
   try {
-    const { data } = await listProxies()
+    const { data } = await listProxies({
+      search: searchQuery.value,
+      status: statusFilter.value,
+      page: currentPage.value,
+      pageSize: pageSize.value,
+    })
     nodes.value = (data.nodes || []) as ProxyNode[]
+    total.value = data.total ?? data.count ?? 0
   } catch {
     ElMessage.error('加载失败')
     nodes.value = []
+    total.value = 0
   } finally {
     loading.value = false
   }
@@ -219,6 +233,22 @@ async function onSelectionChange(rows: ProxyNode[]) {
   selectedRows.value = rows
 }
 
+function handleSearch() {
+  currentPage.value = 1
+  loadProxies()
+}
+
+function handlePageChange(page: number) {
+  currentPage.value = page
+  loadProxies()
+}
+
+function handleSizeChange(size: number) {
+  pageSize.value = size
+  currentPage.value = 1
+  loadProxies()
+}
+
 async function handleBatchStatus(status: 'active' | 'paused') {
   const rows = selectedRows.value
   if (!rows.length) {
@@ -237,6 +267,38 @@ async function handleBatchStatus(status: 'active' | 'paused') {
   } catch (err: unknown) {
     const e = err as { response?: { data?: { detail?: string } } }
     ElMessage.error(e.response?.data?.detail || '批量操作失败')
+  } finally {
+    batchLoading.value = false
+  }
+}
+
+async function handleBatchDelete() {
+  const rows = selectedRows.value
+  if (!rows.length) {
+    ElMessage.warning('请先勾选要删除的代理')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确定批量删除选中的 ${rows.length} 个代理？此操作不可撤销。`,
+      '批量删除确认',
+      { type: 'warning' },
+    )
+  } catch {
+    return
+  }
+  batchLoading.value = true
+  try {
+    const { data } = await batchDeleteProxies(rows.map((r) => r.id))
+    if (data.sync_ok === false) {
+      ElMessage.warning(data.message || `已删除 ${data.deleted} 个，但同步到 GOST 失败`)
+    } else {
+      ElMessage.success(data.message || `已删除 ${data.deleted} 个`)
+    }
+    await loadProxies()
+  } catch (err: unknown) {
+    const e = err as { response?: { data?: { detail?: string } } }
+    ElMessage.error(e.response?.data?.detail || '批量删除失败')
   } finally {
     batchLoading.value = false
   }
@@ -268,10 +330,32 @@ onMounted(loadProxies)
       <el-alert type="info" :closable="false" show-icon style="margin-bottom: 16px">
         支持 Excel 或 CSV，需包含「地址」「端口」列，可选「协议」「账号」「密码」。协议支持 http、https、socks5。暂停或已到期的代理不会同步到 GOST。
       </el-alert>
+      <div class="filter-bar">
+        <el-input
+          v-model="searchQuery"
+          placeholder="搜索地址/端口"
+          clearable
+          style="width: 220px"
+          @keyup.enter="handleSearch"
+          @clear="handleSearch"
+        />
+        <el-select
+          v-model="statusFilter"
+          placeholder="全部状态"
+          clearable
+          style="width: 140px"
+          @change="handleSearch"
+        >
+          <el-option label="启用" value="active" />
+          <el-option label="暂停" value="paused" />
+        </el-select>
+        <el-button @click="handleSearch">搜索</el-button>
+      </div>
       <div v-if="selectedRows.length > 0" class="batch-bar">
         <span>已选 {{ selectedRows.length }} 项</span>
         <el-button size="small" :loading="batchLoading" @click="handleBatchStatus('active')">批量启用</el-button>
         <el-button size="small" :loading="batchLoading" @click="handleBatchStatus('paused')">批量暂停</el-button>
+        <el-button size="small" type="danger" :loading="batchLoading" @click="handleBatchDelete">批量删除</el-button>
       </div>
       <el-table :data="nodes" v-loading="loading" stripe @selection-change="onSelectionChange">
         <el-table-column type="selection" width="48" />
@@ -329,6 +413,17 @@ onMounted(loadProxies)
           </template>
         </el-table-column>
       </el-table>
+      <div class="pagination-bar" v-if="total > 0">
+        <el-pagination
+          v-model:current-page="currentPage"
+          v-model:page-size="pageSize"
+          :total="total"
+          :page-sizes="[20, 50, 100, 200]"
+          layout="total, sizes, prev, pager, next, jumper"
+          @current-change="handlePageChange"
+          @size-change="handleSizeChange"
+        />
+      </div>
       <el-empty v-if="nodes.length === 0 && !loading" description="暂无代理，可点击「新增代理」或导入 Excel/CSV" />
 
       <el-dialog v-model="dialogVisible" :title="dialogTitle" width="440" destroy-on-close>
@@ -406,6 +501,17 @@ onMounted(loadProxies)
   padding: 8px 12px;
   background: var(--el-fill-color-light);
   border-radius: 4px;
+}
+.filter-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  align-items: center;
+}
+.pagination-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
 }
 .ellipsis {
   display: inline-block;
