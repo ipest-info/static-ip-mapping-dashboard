@@ -4,20 +4,12 @@ from datetime import datetime
 from typing import Optional
 from sqlalchemy import select, func, String
 from sqlalchemy.ext.asyncio import AsyncSession
-from passlib.context import CryptContext
 
 from app.database import AdminUser, ProxyNode, PcIp, MappingOverride
+from app.security import hash_password
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
-
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
-
-
-def hash_password(password: str) -> str:
-    return pwd_context.hash(password)
-
+if __name__ == "__main__":
+    print(hash_password("admin123"))
 
 async def get_proxy_nodes(
     session: AsyncSession,

@@ -63,7 +63,7 @@ async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit
 
 
 async def init_db():
-    from app.crud import hash_password  # 延迟导入，避免与 crud 对 database 的导入形成循环
+    from app.security import hash_password  # 延迟导入：安全模块不依赖 CRUD/DB，避免耦合
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

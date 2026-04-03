@@ -7,7 +7,11 @@ from pydantic import BaseModel
 
 from app.config import settings
 from app.database import async_session
-from app.crud import get_admin_by_username, update_admin_password as crud_update_admin_password, verify_password
+from app.crud import (
+    get_admin_by_username,
+    update_admin_password as crud_update_admin_password,
+)
+from app.security import verify_password
 
 router = APIRouter()
 security = HTTPBearer(auto_error=False)
