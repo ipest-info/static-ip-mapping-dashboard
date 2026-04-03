@@ -17,7 +17,12 @@ fi
 echo "GOST 已启动 (PID: $GOST_PID)"
 
 echo ""
-echo "=== 2. 启动 Backend（venv/conda）==="
+
+echo "=== 2. 启动 WebUI 前端（Docker）==="
+./scripts/start-webui.sh
+
+echo ""
+echo "=== 3. 启动 Backend（venv/conda）==="
 ./scripts/start-backend.sh -d
 sleep 2
 if [ -f logs/backend.pid ] && kill -0 "$(cat logs/backend.pid)" 2>/dev/null; then
@@ -25,10 +30,6 @@ if [ -f logs/backend.pid ] && kill -0 "$(cat logs/backend.pid)" 2>/dev/null; the
 else
   echo "Backend 启动可能失败，查看 logs/backend.log 或执行 ./scripts/start-backend.sh 前台排查"
 fi
-
-echo ""
-echo "=== 3. 启动 WebUI 前端（Docker）==="
-./scripts/start-webui.sh
 
 echo ""
 echo "=== 启动完成 ==="
