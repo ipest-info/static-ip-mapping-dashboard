@@ -17,4 +17,8 @@ echo "=== 3. 停止 GOST ==="
 ./scripts/stop-gost.sh
 
 echo ""
+echo "=== 4. 清理 iptables 规则 ==="
+./scripts/iptables-clear.sh
+
+echo ""
 echo "=== 已全部停止 ==="
