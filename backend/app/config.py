@@ -1,3 +1,11 @@
+"""后端运行时配置（Pydantic Settings v2）。
+
+- 环境变量名：字段名的**大写**形式，例如 ``database_url`` -> ``DATABASE_URL``（见 Pydantic Settings 约定）。
+- 可在项目根目录放置 ``.env``，或在启动前导出环境变量；本文件中的赋值即为代码内**默认值**。
+- **部署、MySQL 初始化、iptables 与全部变量说明**：以仓库根目录「部署文档.md」§3.2 为准，并与本文件保持同步。
+
+修改默认行为时优先改此处或环境变量，避免在业务代码里硬编码。
+"""
 from pydantic_settings import BaseSettings
 
 

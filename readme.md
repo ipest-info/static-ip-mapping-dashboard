@@ -33,4 +33,4 @@
 
 ## 部署说明
 
-详见 [DEPLOY.md](DEPLOY.md)。持久化使用 MySQL（环境变量 `MYSQL_*` 或 `DATABASE_URL`）；可选 `docker compose --profile mysql up -d mysql` 拉起示例库。
+详见仓库根目录 [部署文档.md](部署文档.md)。数据持久化使用 MySQL，连接串通过环境变量 **`DATABASE_URL`**（`mysql+asyncmy://...`）配置，默认值见 `backend/app/config.py`；可选 `docker compose --profile mysql up -d mysql` 拉起示例库。
