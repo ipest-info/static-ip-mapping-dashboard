@@ -65,32 +65,6 @@ async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit
 async def init_db():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-        # 仅旧版 SQLite：补列迁移；MySQL 新库由 create_all 一次建好
-        if settings.database_url.startswith("sqlite"):
-            try:
-                await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN expires_at DATETIME"))
-            except Exception:
-                pass
-            try:
-                await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN status VARCHAR(20) DEFAULT 'active'"))
-            except Exception:
-                pass
-            try:
-                await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN last_check_at DATETIME"))
-            except Exception:
-                pass
-            try:
-                await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN last_ok INTEGER"))
-            except Exception:
-                pass
-            try:
-                await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN last_latency_ms INTEGER"))
-            except Exception:
-                pass
-            try:
-                await conn.execute(text("ALTER TABLE proxy_nodes ADD COLUMN last_error VARCHAR(2000)"))
-            except Exception:
-                pass
 
     async with async_session() as session:
         r = await session.execute(select(AdminUser).limit(1))
