@@ -110,6 +110,7 @@ COL_ALIASES = {
     "协议": "protocol", "protocol": "protocol", "类型": "protocol",
     "账号": "username", "username": "username", "用户": "username", "用户名": "username",
     "密码": "password", "password": "password", "passwd": "password",
+    "地区": "region", "所在地区": "region",
 }
 
 
@@ -119,6 +120,7 @@ class ProxyItem(BaseModel):
     protocol: str = "http"
     username: str = ""
     password: str = ""
+    region: str = ""
 
 
 def _get(row: list, i: int):
@@ -157,7 +159,17 @@ def _parse_rows(header: list[str], rows: list[list]) -> list[ProxyItem]:
                     protocol = p
         username = str(_get(row, col_map["username"]) or "").strip() if "username" in col_map else ""
         password = str(_get(row, col_map["password"]) or "").strip() if "password" in col_map else ""
-        result.append(ProxyItem(host=str(host).strip(), port=port, protocol=protocol, username=username, password=password))
+        region = str(_get(row, col_map["region"]) or "").strip() if "region" in col_map else ""
+        result.append(
+            ProxyItem(
+                host=str(host).strip(),
+                port=port,
+                protocol=protocol,
+                username=username,
+                password=password,
+                region=region,
+            )
+        )
     return result
 
 
@@ -357,7 +369,17 @@ async def import_proxies(file: UploadFile):
         raise HTTPException(status_code=400, detail="请上传 Excel 或 CSV 文件")
     if not items:
         raise HTTPException(status_code=400, detail="未能解析到有效代理行")
-    nodes_data = [{"host": i.host, "port": i.port, "protocol": i.protocol, "username": i.username, "password": i.password} for i in items]
+    nodes_data = [
+        {
+            "host": i.host,
+            "port": i.port,
+            "protocol": i.protocol,
+            "username": i.username,
+            "password": i.password,
+            "region": i.region,
+        }
+        for i in items
+    ]
     async with async_session() as session:
         await save_proxy_nodes(session, nodes_data)
         nodes = await get_proxy_nodes(session)
@@ -417,6 +439,7 @@ def _node_to_item(n: ProxyNode) -> dict:
         "id": n.id,
         "name": f"proxy-{n.sort_order + 1}",
         "host": n.host,
+        "region": getattr(n, "region", "") or "",
         "port": n.port,
         "protocol": n.protocol or "http",
         "username": n.username or "",
@@ -438,6 +461,7 @@ def _node_to_item(n: ProxyNode) -> dict:
 
 class ProxyCreate(BaseModel):
     host: str
+    region: str = ""
     port: int
     protocol: str = "http"
     username: str = ""
@@ -448,6 +472,7 @@ class ProxyCreate(BaseModel):
 
 class ProxyUpdate(BaseModel):
     host: str | None = None
+    region: str | None = None
     port: int | None = None
     protocol: str | None = None
     username: str | None = None
@@ -553,6 +578,7 @@ async def create_proxy(body: ProxyCreate):
             session,
             {
                 "host": body.host,
+                "region": body.region,
                 "port": body.port,
                 "protocol": body.protocol,
                 "username": body.username,

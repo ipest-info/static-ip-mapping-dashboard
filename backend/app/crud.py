@@ -75,6 +75,7 @@ async def create_proxy_node(session: AsyncSession, item: dict) -> ProxyNode:
     next_order = (max_order.scalar() or 0) + 1
     n = ProxyNode(
         host=item["host"],
+        region=item.get("region", ""),
         port=item["port"],
         protocol=item.get("protocol", "http"),
         username=item.get("username", ""),
@@ -95,6 +96,8 @@ async def update_proxy_node(session: AsyncSession, node_id: int, item: dict) -> 
         return None
     if "host" in item:
         node.host = item["host"]
+    if "region" in item:
+        node.region = item["region"]
     if "port" in item:
         node.port = item["port"]
     if "protocol" in item:
@@ -153,6 +156,7 @@ async def save_proxy_nodes(session: AsyncSession, items: list[dict]) -> list[Pro
     for i, item in enumerate(items):
         n = ProxyNode(
             host=item["host"],
+            region=item.get("region", ""),
             port=item["port"],
             protocol=item.get("protocol", "http"),
             username=item.get("username", ""),

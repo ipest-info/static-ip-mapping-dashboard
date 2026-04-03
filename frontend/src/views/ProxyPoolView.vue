@@ -27,6 +27,7 @@ const formLoading = ref(false)
 const editId = ref<number | null>(null)
 const form = ref<ProxyCreate & { id?: number }>({
   host: '',
+  region: '',
   port: 1080,
   protocol: 'http',
   username: '',
@@ -89,6 +90,7 @@ function openCreate() {
   dialogTitle.value = '新增代理'
   form.value = {
     host: '',
+    region: '',
     port: 1080,
     protocol: 'http',
     username: '',
@@ -104,6 +106,7 @@ function openEdit(row: ProxyNode) {
   dialogTitle.value = '编辑代理'
   form.value = {
     host: row.host,
+    region: row.region || '',
     port: row.port,
     protocol: row.protocol || 'http',
     username: row.username || '',
@@ -129,6 +132,7 @@ async function submitForm() {
     if (editId.value != null) {
       await updateProxy(editId.value, {
         host: form.value.host.trim(),
+        region: form.value.region ?? '',
         port,
         protocol: form.value.protocol,
         username: form.value.username ?? '',
@@ -141,6 +145,7 @@ async function submitForm() {
     } else {
       await createProxy({
         host: form.value.host.trim(),
+        region: form.value.region ?? '',
         port,
         protocol: form.value.protocol,
         username: form.value.username ?? '',
@@ -328,7 +333,7 @@ onMounted(loadProxies)
         </div>
       </template>
       <el-alert type="info" :closable="false" show-icon style="margin-bottom: 16px">
-        支持 Excel 或 CSV，需包含「地址」「端口」列，可选「协议」「账号」「密码」。协议支持 http、https、socks5。暂停或已到期的代理不会同步到 GOST。
+        支持 Excel 或 CSV，需包含「地址」「端口」列，可选「协议」「账号」「密码」「地区」。协议支持 http、https、socks5。暂停或已到期的代理不会同步到 GOST。
       </el-alert>
       <div class="filter-bar">
         <el-input
@@ -374,6 +379,7 @@ onMounted(loadProxies)
           </template>
         </el-table-column>
         <el-table-column prop="addr" label="地址" min-width="160" />
+        <el-table-column prop="region" label="地区" min-width="120" />
         <el-table-column label="协议" width="90">
           <template #default="{ row }">{{ row.connector?.type || row.protocol || 'tcp' }}</template>
         </el-table-column>
@@ -430,6 +436,9 @@ onMounted(loadProxies)
         <el-form :model="form" label-width="80px">
           <el-form-item label="地址" required>
             <el-input v-model="form.host" placeholder="IP 或域名" clearable />
+          </el-form-item>
+          <el-form-item label="地区">
+            <el-input v-model="form.region" placeholder="可选（如：上海/美国-西海岸）" clearable />
           </el-form-item>
           <el-form-item label="端口" required>
             <el-input-number v-model="form.port" :min="1" :max="65535" :precision="0" style="width: 100%" />

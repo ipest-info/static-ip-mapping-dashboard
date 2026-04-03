@@ -4,6 +4,7 @@ export interface ProxyNode {
   id: number
   name: string
   host: string
+  region?: string
   port: number
   protocol: string
   username: string
@@ -21,6 +22,7 @@ export interface ProxyNode {
 
 export interface ProxyCreate {
   host: string
+  region?: string
   port: number
   protocol?: string
   username?: string

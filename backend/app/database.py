@@ -1,9 +1,10 @@
 """MySQL 数据库（SQLAlchemy asyncio + asyncmy）"""
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy import Column, Integer, String, DateTime, ForeignKey
 from sqlalchemy.sql import func
+from sqlalchemy.engine.url import make_url
 
 from app.config import settings
 
@@ -22,6 +23,8 @@ class ProxyNode(Base):
     __tablename__ = "proxy_nodes"
     id = Column(Integer, primary_key=True, autoincrement=True)
     host = Column(String(255), nullable=False)
+    # 代理 IP 所在地区（用于展示/筛选，不影响 GOST 同步）
+    region = Column(String(255), nullable=False, default="")
     port = Column(Integer, nullable=False)
     protocol = Column(String(20), default="http")
     username = Column(String(255), default="")
@@ -64,9 +67,33 @@ async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit
 
 async def init_db():
     from app.security import hash_password  # 延迟导入：安全模块不依赖 CRUD/DB，避免耦合
-
+    url = make_url(settings.database_url)
+    schema = url.database
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+
+        # 兼容旧库：确保 proxy_nodes 增加 region 列（避免部署/导入失败）
+        if schema:
+            r = await conn.execute(
+                text(
+                    """
+                    SELECT 1
+                    FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA=:schema
+                      AND TABLE_NAME='proxy_nodes'
+                      AND COLUMN_NAME='region'
+                    LIMIT 1
+                    """
+                ),
+                {"schema": schema},
+            )
+            exists = r.first() is not None
+            if not exists:
+                await conn.execute(
+                    text(
+                        "ALTER TABLE proxy_nodes ADD COLUMN region VARCHAR(255) NOT NULL DEFAULT ''"
+                    )
+                )
 
     async with async_session() as session:
         r = await session.execute(select(AdminUser).limit(1))
