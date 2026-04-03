@@ -1,0 +1,30 @@
+# GOST 透明代理配置
+# 代理节点通过 WebUI 批量导入后由 API 动态更新，此处为初始空配置
+api:
+  addr: ":1081"
+  pathPrefix: /api
+  auth:
+    username: user
+    password: pass
+
+services:
+  - name: transparent-proxy
+    addr: ":12345"
+    handler:
+      type: red
+      chain: chain-0
+      metadata:
+        sniffing: true
+        sniffing.timeout: 5s
+        sniffing.fallback: false
+        tproxy: true
+    listener:
+      type: red
+      metadata:
+        tproxy: true
+    sockopts:
+      mark: 100
+
+chains:
+  - name: chain-0
+    hops: []

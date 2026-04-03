@@ -1,0 +1,64 @@
+# GOST 由 scripts/start-gost.sh 在宿主机启动，不在此编排
+
+services:
+
+  mysql:
+
+    image: mysql:8
+
+    container_name: gost-webui-mysql
+
+    environment:
+
+      MYSQL_DATABASE: gost_webui
+
+      MYSQL_USER: gost
+
+      MYSQL_PASSWORD: gostdev
+
+      MYSQL_ROOT_PASSWORD: rootdev_change_me
+
+    volumes:
+
+      - mysql_data:/var/lib/mysql
+
+    network_mode: host      
+
+    healthcheck:
+
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootdev_change_me"]
+
+      interval: 5s
+
+      timeout: 5s
+
+      retries: 10
+
+      start_period: 30s
+
+    restart: unless-stopped
+
+
+
+
+
+  frontend:
+
+    build:
+
+      context: ./frontend
+
+      dockerfile: Dockerfile
+
+    container_name: gost-webui-frontend
+
+    network_mode: host
+
+    restart: unless-stopped
+
+
+
+volumes:
+
+  mysql_data:
+
