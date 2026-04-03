@@ -80,6 +80,10 @@ export function importProxies(file: File) {
   })
 }
 
+export function downloadImportTemplate() {
+  return api.get('/api/proxies/import-template', { responseType: 'blob' })
+}
+
 export function syncProxies() {
   return api.post<{ ok: boolean; count: number; message: string }>('/api/proxies/sync')
 }

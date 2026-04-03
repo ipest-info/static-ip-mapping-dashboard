@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     iptables_override_auto_apply: bool = True
     # 生成的 iptables 覆盖脚本保存路径（仅生成并保存；当 auto_apply 为 True 时会执行该脚本）
     iptables_override_script_path: str = "./scripts/iptables-overrides-generated.sh"
+    # True：本机进程发起的 TCP 也经 OUTPUT/GOST_LOCAL 走透明代理；False：仅转发流量（PREROUTING）走透明代理，宿主机直连外网（含访问代理池 IP）不被劫持
+    iptables_local_output_tproxy: bool = False
     secret_key: str = "change-me-in-production"
     admin_user: str = "admin"
     admin_password: str = "admin123"

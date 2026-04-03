@@ -18,6 +18,7 @@ from datetime import datetime
 import httpx
 import yaml
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from openpyxl import load_workbook
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,6 +43,25 @@ from app.database import ProxyNode
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
 logger = logging.getLogger(__name__)
+
+
+@router.get("/import-template")
+def download_import_template():
+    """
+    下载代理池导入模板（CSV）。
+    注意：路由受 get_current_user 保护，需要登录后携带 JWT。
+    """
+    # 当前文件: backend/app/api/proxies.py
+    # -> up 3 levels => 项目根目录
+    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+    template_path = os.path.join(repo_root, "docs", "proxy-template.csv")
+    if not os.path.exists(template_path):
+        raise HTTPException(status_code=404, detail="模板文件不存在")
+    return FileResponse(
+        template_path,
+        media_type="text/csv; charset=utf-8",
+        filename="proxy-template.csv",
+    )
 
 # 同步时响应体最大日志长度
 _SYNC_LOG_BODY_MAX = 2000

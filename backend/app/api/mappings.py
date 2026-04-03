@@ -182,7 +182,12 @@ _GOST_MARK = 100
 _SKIP_NETS = "127.0.0.0/8 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12"
 
 
-def _generate_iptables_script_content(overrides: list[tuple[str, int]], base_port: int) -> str:
+def _generate_iptables_script_content(
+    overrides: list[tuple[str, int]],
+    base_port: int,
+    *,
+    local_output_tproxy: bool,
+) -> str:
     """生成完整的 iptables 脚本：含默认 12345 转发 + PC 覆盖（12346+），可单独运行。"""
     lines = [
         "#!/bin/bash",
@@ -234,17 +239,26 @@ def _generate_iptables_script_content(overrides: list[tuple[str, int]], base_por
         "  iptables -t mangle -I PREROUTING 2 -p tcp -j GOST_OVERRIDE",
         "fi",
         "",
-        "# 本机流量 OUTPUT：仅目标为本机 IP 的不经过 GOST",
-        "iptables -t mangle -N GOST_LOCAL 2>/dev/null || iptables -t mangle -F GOST_LOCAL",
-        "for net in $SKIP_NETS; do iptables -t mangle -A GOST_LOCAL -p tcp -d $net -j RETURN; done",
-        "iptables -t mangle -A GOST_LOCAL -p tcp -d 255.255.255.255/32 -j RETURN",
-        "iptables -t mangle -A GOST_LOCAL -p tcp -m mark --mark $GOST_MARK -j RETURN",
-        "iptables -t mangle -A GOST_LOCAL -p tcp -j MARK --set-mark 1",
-        "iptables -t mangle -D OUTPUT -p tcp -j GOST_LOCAL 2>/dev/null || true",
-        "iptables -t mangle -A OUTPUT -p tcp -j GOST_LOCAL",
-        "",
-        'echo "iptables 已配置：默认 12345，覆盖规则已应用"',
     ])
+    if local_output_tproxy:
+        lines.extend([
+            "# 本机流量 OUTPUT：与 iptables-setup.sh 一致，本机发起的 TCP 也可能进 TPROXY",
+            "iptables -t mangle -N GOST_LOCAL 2>/dev/null || iptables -t mangle -F GOST_LOCAL",
+            "for net in $SKIP_NETS; do iptables -t mangle -A GOST_LOCAL -p tcp -d $net -j RETURN; done",
+            "iptables -t mangle -A GOST_LOCAL -p tcp -d 255.255.255.255/32 -j RETURN",
+            "iptables -t mangle -A GOST_LOCAL -p tcp -m mark --mark $GOST_MARK -j RETURN",
+            "iptables -t mangle -A GOST_LOCAL -p tcp -j MARK --set-mark 1",
+            "iptables -t mangle -D OUTPUT -p tcp -j GOST_LOCAL 2>/dev/null || true",
+            "iptables -t mangle -A OUTPUT -p tcp -j GOST_LOCAL",
+            "",
+        ])
+    else:
+        lines.extend([
+            "# 本机出站不挂 GOST_LOCAL（配置 iptables_local_output_tproxy=false；宿主机直连外网/代理池 IP 不被 OUTPUT 劫持）",
+            "iptables -t mangle -D OUTPUT -p tcp -j GOST_LOCAL 2>/dev/null || true",
+            "",
+        ])
+    lines.append('echo "iptables 已配置：默认 12345，覆盖规则已应用"')
     return "\n".join(lines)
 
 
@@ -266,7 +280,11 @@ async def apply_iptables_overrides():
         if idx is None:
             continue
         overrides_list.append((pc.ip_or_range.strip(), idx))
-    content = _generate_iptables_script_content(overrides_list, IPTABLES_OVERRIDE_BASE_PORT)
+    content = _generate_iptables_script_content(
+        overrides_list,
+        IPTABLES_OVERRIDE_BASE_PORT,
+        local_output_tproxy=settings.iptables_local_output_tproxy,
+    )
     path = settings.iptables_override_script_path
     parent = os.path.dirname(path)
     if parent:

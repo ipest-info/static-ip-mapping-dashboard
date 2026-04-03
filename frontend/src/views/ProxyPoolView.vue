@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue'
 import {
   listProxies,
   importProxies,
+  downloadImportTemplate,
   syncProxies,
   checkProxiesNow,
   createProxy,
@@ -207,6 +208,24 @@ function handleImportClick() {
   input.click()
 }
 
+async function handleDownloadTemplate() {
+  try {
+    const { data } = await downloadImportTemplate()
+    const url = window.URL.createObjectURL(data)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'proxy-template.csv'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    window.URL.revokeObjectURL(url)
+    ElMessage.success('模板下载成功')
+  } catch (err: unknown) {
+    const e = err as { response?: { data?: { detail?: string } } }
+    ElMessage.error(e.response?.data?.detail || '模板下载失败')
+  }
+}
+
 async function handleSyncClick() {
   syncLoading.value = true
   try {
@@ -328,6 +347,9 @@ onMounted(loadProxies)
             </el-button>
             <el-button :loading="importLoading" @click="handleImportClick">
               导入 Excel/CSV
+            </el-button>
+            <el-button @click="handleDownloadTemplate">
+              下载模板 CSV
             </el-button>
           </div>
         </div>
