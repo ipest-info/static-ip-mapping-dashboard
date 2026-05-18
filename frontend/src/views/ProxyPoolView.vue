@@ -355,7 +355,7 @@ onMounted(loadProxies)
         </div>
       </template>
       <el-alert type="info" :closable="false" show-icon style="margin-bottom: 16px">
-        支持 Excel 或 CSV，需包含「地址」「端口」列，可选「协议」「账号」「密码」「地区」。协议支持 http、https、socks5。暂停或已到期的代理不会同步到 GOST。
+        支持 Excel 或 CSV，需包含「地址」「端口」列，可选「协议」「账号」「密码」「地区」。协议支持 http、https、socks5。导入为合并模式：按地址+端口更新或新增，不会删除文件中未出现的已有代理。同一文件中地址+端口重复将拒绝导入。建议下载 UTF-8 模板；WPS 默认 CSV 也可识别。暂停或已到期的代理不会同步到 GOST。
       </el-alert>
       <div class="filter-bar">
         <el-input

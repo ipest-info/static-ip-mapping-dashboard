@@ -18,7 +18,7 @@ from datetime import datetime
 import httpx
 import yaml
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from pydantic import BaseModel
 from openpyxl import load_workbook
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,7 +30,7 @@ from app.proxy_health import check_all_once
 from app.database import async_session
 from app.crud import (
     get_proxy_nodes,
-    save_proxy_nodes,
+    upsert_proxy_nodes,
     get_proxy_node,
     create_proxy_node,
     update_proxy_node,
@@ -45,22 +45,26 @@ router = APIRouter(dependencies=[Depends(get_current_user)])
 logger = logging.getLogger(__name__)
 
 
+_IMPORT_TEMPLATE_CSV = (
+    "\ufeff地址,端口,协议,账号,密码,地区\n"
+    "proxy1.example.com,8080,http,user1,pass1,上海\n"
+    "192.168.1.100,1080,socks5,user2,pass2,内网-办公室\n"
+)
+
+
 @router.get("/import-template")
 def download_import_template():
     """
-    下载代理池导入模板（CSV）。
+    下载代理池导入模板（CSV，UTF-8 BOM）。
     注意：路由受 get_current_user 保护，需要登录后携带 JWT。
     """
-    # 当前文件: backend/app/api/proxies.py
-    # -> up 3 levels => 项目根目录
-    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-    template_path = os.path.join(repo_root, "docs", "proxy-template.csv")
-    if not os.path.exists(template_path):
-        raise HTTPException(status_code=404, detail="模板文件不存在")
-    return FileResponse(
-        template_path,
+    content = _IMPORT_TEMPLATE_CSV.encode("utf-8-sig")
+    return Response(
+        content=content,
         media_type="text/csv; charset=utf-8",
-        filename="proxy-template.csv",
+        headers={
+            "Content-Disposition": "attachment; filename=\"proxy-template.csv\"; filename*=UTF-8''proxy-template.csv"
+        },
     )
 
 # 同步时响应体最大日志长度
@@ -202,12 +206,38 @@ def parse_excel(content: bytes) -> list[ProxyItem]:
     return _parse_rows(header, rows[1:])
 
 
+def _decode_csv_bytes(content: bytes) -> str:
+    for encoding in ("utf-8-sig", "gbk", "gb18030"):
+        try:
+            return content.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return content.decode("utf-8", errors="replace")
+
+
 def parse_csv(content: bytes) -> list[ProxyItem]:
-    text = content.decode("utf-8-sig")
+    text = _decode_csv_bytes(content)
     rows = list(csv.reader(io.StringIO(text)))
     if not rows:
         return []
     return _parse_rows([str(c).strip() for c in rows[0]], rows[1:])
+
+
+def _validate_import_no_duplicates(items: list[ProxyItem]) -> None:
+    seen: dict[tuple[str, int], int] = {}
+    dup_lines: list[str] = []
+    for i, it in enumerate(items):
+        row_num = i + 2
+        key = (it.host.strip().lower(), it.port)
+        if key in seen:
+            dup_lines.append(f"第 {seen[key]}、{row_num} 行: {it.host}:{it.port}")
+        else:
+            seen[key] = row_num
+    if dup_lines:
+        raise HTTPException(
+            status_code=400,
+            detail="导入文件存在重复的地址+端口：" + "；".join(dup_lines),
+        )
 
 
 def _to_gost_node(item: ProxyItem, index: int) -> dict:
@@ -389,6 +419,7 @@ async def import_proxies(file: UploadFile):
         raise HTTPException(status_code=400, detail="请上传 Excel 或 CSV 文件")
     if not items:
         raise HTTPException(status_code=400, detail="未能解析到有效代理行")
+    _validate_import_no_duplicates(items)
     nodes_data = [
         {
             "host": i.host,
@@ -401,7 +432,7 @@ async def import_proxies(file: UploadFile):
         for i in items
     ]
     async with async_session() as session:
-        await save_proxy_nodes(session, nodes_data)
+        _, created, updated, warnings = await upsert_proxy_nodes(session, nodes_data)
         nodes = await get_proxy_nodes(session)
     nodes = _filter_syncable(nodes)
     items_for_gost = [
@@ -417,7 +448,19 @@ async def import_proxies(file: UploadFile):
         hint = "无法连接 GOST，请确认 GOST 已启动（./scripts/start-gost.sh）且监听 1081 端口" if ("Connection refused" in raw or "connect" in raw.lower() or "all connection attempts failed" in raw.lower()) else ""
         detail = _format_gost_error(e)
         raise HTTPException(status_code=502, detail=f"GOST 同步失败: {detail}" + (f" 建议: {hint}" if hint else ""))
-    return {"ok": True, "count": len(items), "message": f"成功导入 {len(items)} 个代理节点"}
+    msg = f"合并导入完成：新增 {created} 条，更新 {updated} 条（共处理 {len(items)} 条）"
+    if warnings:
+        msg += "；" + "；".join(warnings[:3])
+        if len(warnings) > 3:
+            msg += f" 等 {len(warnings)} 条提示"
+    return {
+        "ok": True,
+        "count": len(items),
+        "created": created,
+        "updated": updated,
+        "warnings": warnings,
+        "message": msg,
+    }
 
 
 @router.post("/sync")
@@ -593,20 +636,23 @@ async def get_proxy(node_id: int):
 
 @router.post("", status_code=201)
 async def create_proxy(body: ProxyCreate):
-    async with async_session() as session:
-        node = await create_proxy_node(
-            session,
-            {
-                "host": body.host,
-                "region": body.region,
-                "port": body.port,
-                "protocol": body.protocol,
-                "username": body.username,
-                "password": body.password,
-                "expires_at": body.expires_at,
-                "status": body.status,
-            },
-        )
+    try:
+        async with async_session() as session:
+            node = await create_proxy_node(
+                session,
+                {
+                    "host": body.host,
+                    "region": body.region,
+                    "port": body.port,
+                    "protocol": body.protocol,
+                    "username": body.username,
+                    "password": body.password,
+                    "expires_at": body.expires_at,
+                    "status": body.status,
+                },
+            )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     return _node_to_item(node)
 
 
@@ -618,8 +664,11 @@ async def update_proxy(node_id: int, body: ProxyUpdate):
         payload["expires_at"] = dumped["expires_at"]
     if "status" in dumped:
         payload["status"] = dumped["status"]
-    async with async_session() as session:
-        node = await update_proxy_node(session, node_id, payload)
+    try:
+        async with async_session() as session:
+            node = await update_proxy_node(session, node_id, payload)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     if not node:
         raise HTTPException(status_code=404, detail="代理不存在")
     return _node_to_item(node)

@@ -2,7 +2,7 @@
 import ipaddress
 from datetime import datetime
 from typing import Optional
-from sqlalchemy import select, func, String
+from sqlalchemy import select, func, String, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import AdminUser, ProxyNode, PcIp, MappingOverride
@@ -10,6 +10,25 @@ from app.security import hash_password
 
 if __name__ == "__main__":
     print(hash_password("admin123"))
+
+
+def proxy_node_key(host: str, port: int) -> tuple[str, int]:
+    return (str(host).strip().lower(), int(port))
+
+
+async def find_proxy_node_by_host_port(
+    session: AsyncSession, host: str, port: int
+) -> Optional[ProxyNode]:
+    kh, kp = proxy_node_key(host, port)
+    r = await session.execute(
+        select(ProxyNode).where(
+            func.lower(ProxyNode.host) == kh,
+            ProxyNode.port == kp,
+        )
+    )
+    nodes = list(r.scalars().all())
+    return nodes[0] if nodes else None
+
 
 async def get_proxy_nodes(
     session: AsyncSession,
@@ -71,6 +90,8 @@ def _parse_expires(v) -> Optional[datetime]:
 
 
 async def create_proxy_node(session: AsyncSession, item: dict) -> ProxyNode:
+    if await find_proxy_node_by_host_port(session, item["host"], item["port"]):
+        raise ValueError(f"该地址+端口已存在: {item['host']}:{item['port']}")
     max_order = await session.execute(select(func.coalesce(func.max(ProxyNode.sort_order), -1)))
     next_order = (max_order.scalar() or 0) + 1
     n = ProxyNode(
@@ -94,6 +115,12 @@ async def update_proxy_node(session: AsyncSession, node_id: int, item: dict) -> 
     node = await get_proxy_node(session, node_id)
     if not node:
         return None
+    new_host = item["host"] if "host" in item else node.host
+    new_port = item["port"] if "port" in item else node.port
+    if "host" in item or "port" in item:
+        other = await find_proxy_node_by_host_port(session, new_host, new_port)
+        if other and other.id != node_id:
+            raise ValueError(f"该地址+端口已存在: {new_host}:{new_port}")
     if "host" in item:
         node.host = item["host"]
     if "region" in item:
@@ -128,6 +155,12 @@ async def batch_update_proxy_status(session: AsyncSession, node_ids: list[int], 
     return count
 
 
+async def _delete_mapping_overrides_for_proxy(session: AsyncSession, node_id: int) -> None:
+    await session.execute(
+        delete(MappingOverride).where(MappingOverride.proxy_node_id == node_id)
+    )
+
+
 async def batch_delete_proxy_nodes(session: AsyncSession, node_ids: list[int]) -> int:
     if not node_ids:
         return 0
@@ -135,6 +168,7 @@ async def batch_delete_proxy_nodes(session: AsyncSession, node_ids: list[int]) -
     for nid in node_ids:
         node = await get_proxy_node(session, nid)
         if node:
+            await _delete_mapping_overrides_for_proxy(session, nid)
             await session.delete(node)
             count += 1
     await session.commit()
@@ -145,31 +179,66 @@ async def delete_proxy_node(session: AsyncSession, node_id: int) -> bool:
     node = await get_proxy_node(session, node_id)
     if not node:
         return False
+    await _delete_mapping_overrides_for_proxy(session, node_id)
     await session.delete(node)
     await session.commit()
     return True
 
 
-async def save_proxy_nodes(session: AsyncSession, items: list[dict]) -> list[ProxyNode]:
-    await session.execute(ProxyNode.__table__.delete())
-    nodes = []
-    for i, item in enumerate(items):
-        n = ProxyNode(
-            host=item["host"],
-            region=item.get("region", ""),
-            port=item["port"],
-            protocol=item.get("protocol", "http"),
-            username=item.get("username", ""),
-            password=item.get("password", ""),
-            sort_order=i,
-            status=item.get("status", "active"),
-        )
-        session.add(n)
-        nodes.append(n)
+async def upsert_proxy_nodes(
+    session: AsyncSession, items: list[dict]
+) -> tuple[list[ProxyNode], int, int, list[str]]:
+    """按 host+port 合并：存在则更新，不存在则新增；不删除未出现在 items 中的记录。"""
+    warnings: list[str] = []
+    r = await session.execute(select(ProxyNode))
+    by_key: dict[tuple[str, int], ProxyNode] = {}
+    for n in r.scalars().all():
+        k = proxy_node_key(n.host, n.port)
+        if k in by_key:
+            warnings.append(
+                f"库内存在重复代理 {n.host}:{n.port}（id={by_key[k].id} 与 id={n.id}），将更新 id={by_key[k].id}"
+            )
+        else:
+            by_key[k] = n
+
+    max_order_r = await session.execute(select(func.coalesce(func.max(ProxyNode.sort_order), -1)))
+    next_order = (max_order_r.scalar() or 0) + 1
+
+    created = 0
+    updated = 0
+    touched: list[ProxyNode] = []
+
+    for item in items:
+        k = proxy_node_key(item["host"], item["port"])
+        node = by_key.get(k)
+        if node:
+            node.region = item.get("region", "")
+            node.protocol = item.get("protocol", "http")
+            node.username = item.get("username", "")
+            node.password = item.get("password", "")
+            updated += 1
+            touched.append(node)
+        else:
+            n = ProxyNode(
+                host=str(item["host"]).strip(),
+                region=item.get("region", ""),
+                port=item["port"],
+                protocol=item.get("protocol", "http"),
+                username=item.get("username", ""),
+                password=item.get("password", ""),
+                sort_order=next_order,
+                status=item.get("status", "active"),
+            )
+            next_order += 1
+            session.add(n)
+            by_key[k] = n
+            created += 1
+            touched.append(n)
+
     await session.commit()
-    for n in nodes:
+    for n in touched:
         await session.refresh(n)
-    return nodes
+    return touched, created, updated, warnings
 
 
 async def set_proxy_health(
