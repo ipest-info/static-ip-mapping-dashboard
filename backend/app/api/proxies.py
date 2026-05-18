@@ -46,7 +46,7 @@ logger = logging.getLogger(__name__)
 
 
 _IMPORT_TEMPLATE_CSV = (
-    "\ufeff地址,端口,协议,账号,密码,地区\n"
+    "地址,端口,协议,账号,密码,地区\n"
     "proxy1.example.com,8080,http,user1,pass1,上海\n"
     "192.168.1.100,1080,socks5,user2,pass2,内网-办公室\n"
 )
@@ -154,10 +154,16 @@ def _get(row: list, i: int):
         return None
 
 
+def _normalize_header_cell(h) -> str:
+    """去掉首尾空白与 BOM（WPS/Excel 可能产生 \\ufeff 或双重 UTF-8 BOM）。"""
+    return str(h or "").strip().strip("\ufeff").strip()
+
+
 def _parse_rows(header: list[str], rows: list[list]) -> list[ProxyItem]:
     col_map = {}
     for i, h in enumerate(header):
-        key = COL_ALIASES.get(h, h.lower() if h else "")
+        h_norm = _normalize_header_cell(h)
+        key = COL_ALIASES.get(h_norm, h_norm.lower() if h_norm else "")
         if key:
             col_map[key] = i
     if "host" not in col_map or "port" not in col_map:
@@ -202,17 +208,25 @@ def parse_excel(content: bytes) -> list[ProxyItem]:
     rows = list(wb.active.iter_rows(values_only=True))
     if not rows:
         return []
-    header = [str(c).strip() if c else "" for c in rows[0]]
+    header = [_normalize_header_cell(c) for c in rows[0]]
     return _parse_rows(header, rows[1:])
 
 
 def _decode_csv_bytes(content: bytes) -> str:
-    for encoding in ("utf-8-sig", "gbk", "gb18030"):
+    # 部分工具会写入双重 UTF-8 BOM，仅 decode 一次 utf-8-sig 仍会留下 \ufeff 在首列
+    while content.startswith(b"\xef\xbb\xbf"):
+        content = content[3:]
+    for encoding in ("utf-8-sig", "utf-8", "gbk", "gb18030"):
         try:
-            return content.decode(encoding)
+            text = content.decode(encoding)
+            break
         except UnicodeDecodeError:
             continue
-    return content.decode("utf-8", errors="replace")
+    else:
+        text = content.decode("utf-8", errors="replace")
+    while text.startswith("\ufeff"):
+        text = text[1:]
+    return text
 
 
 def parse_csv(content: bytes) -> list[ProxyItem]:
@@ -220,7 +234,7 @@ def parse_csv(content: bytes) -> list[ProxyItem]:
     rows = list(csv.reader(io.StringIO(text)))
     if not rows:
         return []
-    return _parse_rows([str(c).strip() for c in rows[0]], rows[1:])
+    return _parse_rows([_normalize_header_cell(c) for c in rows[0]], rows[1:])
 
 
 def _validate_import_no_duplicates(items: list[ProxyItem]) -> None:
